@@ -24,7 +24,7 @@ namespace DictationCore;
 ///    its own sentence or opening one, the sentence before it; at the end of a
 ///    sentence, or between commas in the middle of one, everything before it in
 ///    that sentence. The commas are what make it a command rather than the
-///    verb. English only. Every full stop ends a sentence except a title's
+///    verb. English and Russian ("отмени последнее"). Every full stop ends a sentence except a title's
 ///    ("Dr. Smith", written so, before a name): when that guess is wrong a
 ///    correction takes back too little, never a sentence the person meant to
 ///    keep.
@@ -387,9 +387,10 @@ internal static class CleanVerbatim
     /// <summary>Date-format tokens: "dd, mmm, yyyy" is not a hesitation.</summary>
     internal static readonly HashSet<string> DateTokens = Set("d", "dd", "m", "mm", "y", "yy", "yyyy", "hh", "ss");
 
-    /// <summary>Words after which "scratch that" is quoted, not said: "If I say, scratch that".</summary>
+    /// <summary>Words after which "scratch that" or Russian corrections are quoted, not said: "If I say, scratch that".</summary>
     internal static readonly HashSet<string> SpeechVerbs = Set(
-        "say", "says", "said", "saying", "type", "types", "typed", "typing");
+        "say", "says", "said", "saying", "type", "types", "typed", "typing",
+        "скажу", "сказал", "сказала", "говорю", "говоришь", "напишу");
 
     /// <summary>
     /// Short function words whose doubles are never grammatical. Words that do
@@ -422,18 +423,26 @@ internal static class CleanVerbatim
     /// <summary>Pronouns that stutter with a comma when they open a sentence: "I, I think".</summary>
     internal static readonly HashSet<string> OpeningCommaStutterWords = Set("i", "we", "я", "мы");
 
-    /// <summary>Spoken corrections, as consecutive words.</summary>
-    internal static readonly string[][] Corrections = [["scratch", "that"]];
+    /// <summary>Spoken corrections, as consecutive words, in English and Russian.</summary>
+    internal static readonly string[][] Corrections =
+    [
+        ["scratch", "that"],
+        ["отмени", "последнее"],
+        ["удали", "последнее"],
+        ["сотри", "последнее"],
+        ["забудь", "это"],
+    ];
 
     /// <summary>
-    /// Words people lead a correction with: "Sorry, scratch that". Before the
-    /// command they do not stop it from opening the sentence. "ah" is here
+    /// Words people lead a correction with: "Sorry, scratch that" or "Ой, отмени последнее".
+    /// Before the command they do not stop it from opening the sentence. "ah" is here
     /// because the model writes a spoken "uh" that way.
-    /// "no" counts too, except right after a question, where it is the
+    /// "no" / "нет" counts too, except right after a question, where it is the
     /// answer being corrected: "Is it ready? No, scratch that, yes."
     /// </summary>
     internal static readonly HashSet<string> CorrectionLeadIns = Set(
-        "ah", "oh", "okay", "ok", "so", "well", "sorry", "no", "actually", "wait", "oops");
+        "ah", "oh", "okay", "ok", "so", "well", "sorry", "no", "actually", "wait", "oops",
+        "ой", "нет", "сорри", "прости", "извини", "подожди", "стоп", "ладно");
 
     /// <summary>Spoken paragraph breaks, as consecutive words.</summary>
     internal static readonly string[][] ParagraphCommands =
@@ -1380,7 +1389,7 @@ internal static class CleanVerbatim
                         bool afterQuestion = PreviousSentence(position, sentences) is { } previous
                             && Items[sentences[previous].Upper].EndsWithQuestion;
                         bool opens = spoken.Take(offset).All(word =>
-                            CorrectionLeadIns.Contains(word) && !(word == "no" && afterQuestion));
+                            CorrectionLeadIns.Contains(word) && !((word == "no" || word == "нет") && afterQuestion));
                         bool closes = offset + command.Length == spoken.Count;
                         bool pauseBefore = first > sentence.Lower && CommaBefore(first, sentence.Lower);
                         bool pauseAfter = CommaAfter(last, sentence.Upper);

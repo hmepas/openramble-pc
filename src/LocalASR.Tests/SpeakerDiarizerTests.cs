@@ -15,6 +15,9 @@ public class SpeakerDiarizerTests
         Assert.Equal([SpeakerDiarizer.SegmentationFile], segmentation.Files.Select(file => file.Path));
         Assert.Equal("csukuangfj/speaker-embedding-models", embedding.Repository);
         Assert.Equal([SpeakerDiarizer.EmbeddingFile], embedding.Files.Select(file => file.Path));
+
+        // The model ID names the install folder: the WeSpeaker one's must not count as installed.
+        Assert.NotEqual("wespeaker-en-voxceleb-resnet34-lm", embedding.ModelID);
     }
 
     [Fact]
@@ -54,6 +57,70 @@ public class SpeakerDiarizerTests
 
         Assert.Equal([new(0, 1, 0), new(2, 3, 1), new(5, 6, 1)], turns);
     }
+
+    [Fact]
+    public void ClustersWithLittleSpeechAreSmallByTimeOrByShare()
+    {
+        // 200 s, 100 s and 9 s of speech: 9 s is under 15 s.
+        Assert.Equal([2], SpeakerDiarizer.SmallClusters([new(0, 200, 0), new(200, 300, 1), new(300, 309, 2)]));
+
+        // 29 s in all: 5% is 1.45 s, so two 14 s voices both stand and a 1 s one does not.
+        Assert.Equal([2], SpeakerDiarizer.SmallClusters([new(0, 14, 0), new(14, 28, 1), new(28, 29, 2)]));
+
+        // Nothing big enough to merge into: left alone.
+        Assert.Empty(SpeakerDiarizer.SmallClusters([new(0, 1, 0)]));
+    }
+
+    [Fact]
+    public void ASmallClusterJoinsTheClusterWithTheClosestVoice()
+    {
+        IReadOnlyList<SpeakerTurn> turns =
+        [
+            new(0, 6, 7),     // the first sentence, split off: 6 s
+            new(6, 140, 3),
+            new(140, 270, 5),
+            new(270, 400, 3),
+        ];
+        var centroids = new Dictionary<int, float[]>
+        {
+            [7] = Unit(0.9f, 0.1f, 0.42f),
+            [3] = Unit(0.8f, 0.6f, 0),
+            [5] = Unit(0.6f, 0, 0.8f),
+        };
+
+        IReadOnlyList<SpeakerTurn> merged = SpeakerDiarizer.MergeSmallClusters(turns, centroids);
+
+        // Next to 3's turn in time, but its voice is closer to 5's (0.88 against 0.78).
+        Assert.Equal([new(0, 6, 5), new(6, 140, 3), new(140, 270, 5), new(270, 400, 3)], merged);
+    }
+
+    [Fact]
+    public void AClusterTooShortForACentroidJoinsWhoeverSpeaksNearestInTime()
+    {
+        IReadOnlyList<SpeakerTurn> turns =
+        [
+            new(0, 30, 0),
+            new(30, 60, 1),
+            new(61, 61.4, 2),   // just after 1: joins 1
+            new(89.9, 90.3, 2), // overlapping 0's turn: joins 0
+            new(90, 120, 0),
+        ];
+        var centroids = new Dictionary<int, float[]> { [0] = Unit(1, 0), [1] = Unit(0, 1) };
+
+        IReadOnlyList<SpeakerTurn> merged = SpeakerDiarizer.MergeSmallClusters(turns, centroids);
+
+        Assert.Equal([0, 1, 1, 0, 0], merged.Select(turn => turn.Speaker));
+    }
+
+    [Fact]
+    public void WithNoSmallClusterTheTurnsStayAsTheyAre()
+    {
+        IReadOnlyList<SpeakerTurn> turns = [new(0, 30, 1), new(30, 60, 0)];
+
+        Assert.Same(turns, SpeakerDiarizer.MergeSmallClusters(turns, new Dictionary<int, float[]>()));
+    }
+
+    private static float[] Unit(params float[] vector) => Voiceprints.L2Normalize(vector)!;
 
     /// <summary>
     /// Two voices, alternating: a local recording of one person and the model repository's

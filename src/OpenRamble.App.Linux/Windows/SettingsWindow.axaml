@@ -493,7 +493,7 @@
                 <TextBlock Classes="detail"
                            Text="Recognition runs through ore by Mik Wiseman (MIT), with transcribe.cpp (MIT, with ggml, miniz and Silero VAD, MIT) as a fallback; the earlier model runs through sherpa-onnx (Apache 2.0)." />
                 <TextBlock Classes="detail"
-                           Text="Speaker identification uses pyannote segmentation 3.0 (MIT) and the WeSpeaker ResNet34-LM VoxCeleb model © the WeSpeaker authors, licensed under CC BY 4.0, both as k2-fsa's ONNX conversions." />
+                           Text="Speaker identification uses pyannote segmentation 3.0 (MIT) and the 3D-Speaker CAM++ model © the 3D-Speaker authors (Alibaba), licensed under Apache 2.0, both as k2-fsa's ONNX conversions." />
                 <TextBlock Classes="detail"
                            Text="The interface is built with Avalonia (MIT), set in Source Serif 4 (SIL Open Font License 1.1) with Lucide icons (ISC)." />
                 <TextBlock Classes="detail"

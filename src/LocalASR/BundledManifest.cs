@@ -42,9 +42,16 @@ public sealed partial record ModelManifest
         DecodeResource("LocalASR.Resources.diarization-segmentation-manifest.json");
 
     /// <summary>
-    /// The speaker embedding half of diarization: WeSpeaker ResNet34-LM trained on VoxCeleb,
-    /// about 26 MB - the embedding family upstream's Core ML bundle uses (<c>wespeaker_v2</c>).
+    /// The speaker embedding half of diarization: 3D-Speaker's CAM++ trained on Chinese and
+    /// English speech ("common advanced"), about 27 MB.
     /// </summary>
+    /// <remarks>
+    /// Not the WeSpeaker ResNet34-LM family upstream's Core ML bundle uses (<c>wespeaker_v2</c>),
+    /// which this port shipped first: on a real Russian call it put two of the three men at a
+    /// cosine of 0.95, so no threshold told them apart, where CAM++ put them at 0.61 against 0.77
+    /// for the same man. A new model ID, so an install holding the old file reads as not
+    /// installed and downloads this one.
+    /// </remarks>
     public static ModelManifest BundledSpeakerEmbedding() =>
         DecodeResource("LocalASR.Resources.speaker-embedding-manifest.json");
 

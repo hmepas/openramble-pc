@@ -79,7 +79,7 @@ that already runs on Linux. Use it from upstream (see its `docs/server.md`).
 - Speaker identification, off by default (Settings ▸ Setup): once a meeting's
   or an imported file's transcript is done, the other side is split into
   Speaker 1, Speaker 2 … — your microphone stays "You". Turning it on downloads
-  the speaker model (~33 MB). "Identify Speakers" in the Library runs it on any
+  the speaker model (~34 MB). "Identify Speakers" in the Library runs it on any
   finished recording, and speakers can be renamed there.
 - The `openramble` command line (installable from Settings) transcribes audio
   files (`openramble audio.m4a`, `--diarize` to label speakers once the speaker
@@ -308,13 +308,15 @@ The macOS original is expected as a sibling checkout at `../openramble`
   k2-fsa's ONNX export
   ([csukuangfj/sherpa-onnx-pyannote-segmentation-3-0](https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0),
   revision `9403a690`), run through sherpa-onnx.
-- [WeSpeaker](https://github.com/wenet-e2e/wespeaker) ResNet34-LM trained on
-  VoxCeleb, by the WeSpeaker authors (wenet-e2e; CC-BY-4.0) — the speaker
+- [3D-Speaker](https://github.com/modelscope/3D-Speaker) CAM++ trained on
+  Chinese and English speech
+  ([speech_campplus_sv_zh_en_16k-common_advanced](https://modelscope.cn/models/iic/speech_campplus_sv_zh_en_16k-common_advanced)),
+  by the 3D-Speaker authors (Alibaba Tongyi Lab; Apache-2.0) — the speaker
   embedding model, downloaded with the one above as
   k2-fsa's ONNX conversion (format change only)
   ([csukuangfj/speaker-embedding-models](https://huggingface.co/csukuangfj/speaker-embedding-models),
-  `wespeaker_en_voxceleb_resnet34_LM.onnx`, revision `a8055d6d`); licence:
-  <https://creativecommons.org/licenses/by/4.0/>.
+  `3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx`, revision
+  `a8055d6d`); licence: <https://www.apache.org/licenses/LICENSE-2.0>.
 - [NAudio](https://github.com/naudio/NAudio) (MIT) — WASAPI capture.
 - [Velopack](https://github.com/velopack/velopack) (MIT) — installer and
   in-place upgrades on Windows.

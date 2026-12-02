@@ -39,9 +39,11 @@ It then followed upstream to 0.42.1 (`0b99ec9`) and now stands at **0.47.0**
 - **The Library:** `openramble meetings list|get` reads it from the command
   line, "Copy for Agent" copies a recording as Markdown.
 - **Speaker identification**, off by default: sherpa-onnx's diarization with
-  pyannote segmentation 3.0 (MIT) and WeSpeaker ResNet34-LM (CC-BY-4.0) in
-  place of upstream's Core ML models, clustering threshold 0.75 (measured on
-  FLEURS speaker mixes; upstream's value belongs to a different clustering);
+  pyannote segmentation 3.0 (MIT) and 3D-Speaker CAM++ (Apache-2.0) in
+  place of upstream's Core ML models (WeSpeaker ResNet34 could not tell two
+  men on a real Russian call apart), small clusters merged into the nearest
+  voice, clustering threshold 0.9 (measured on a real call and FLEURS speaker
+  mixes; upstream's value belongs to a different clustering);
   "Identify Speakers" on a finished recording, renamable speakers, and
   `--diarize` on the command line.
 - **Diagnostics and audio:** the input level is measured on voiced frames only,

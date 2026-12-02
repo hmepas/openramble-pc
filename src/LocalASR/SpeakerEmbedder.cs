@@ -8,7 +8,7 @@ namespace LocalASR;
 /// </summary>
 /// <remarks>
 /// <para>
-/// sherpa-onnx's diarization keeps its embeddings to itself, so this runs the same WeSpeaker
+/// sherpa-onnx's diarization keeps its embeddings to itself, so this runs the same CAM++
 /// network once more, through <see cref="SpeakerEmbeddingExtractor"/>, over each speaker's own
 /// turns. Upstream's centroid is the normalised sum of its 10 s window embeddings; here it is the
 /// same over pieces of at most <see cref="MaximumPieceSeconds"/> cut from the speaker's turns.
@@ -75,6 +75,30 @@ public sealed class SpeakerEmbedder : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             return await DedicatedThread.Run(() => Run(samples, pieces, cancellationToken), "Speaker embedding")
                 .ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Embed"/> on the caller's own thread, for a caller that already runs on a
+    /// background one (<see cref="SpeakerDiarizer"/>'s run).
+    /// </summary>
+    internal IReadOnlyDictionary<int, float[]> EmbedOnThisThread(
+        float[] samples,
+        IReadOnlyList<SpeakerTurn> turns,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyDictionary<int, IReadOnlyList<(int Start, int Length)>> pieces = Pieces(turns, samples.Length);
+        if (pieces.Count == 0) { return new Dictionary<int, float[]>(); }
+
+        gate.Wait(cancellationToken);
+        try
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            return Run(samples, pieces, cancellationToken);
         }
         finally
         {

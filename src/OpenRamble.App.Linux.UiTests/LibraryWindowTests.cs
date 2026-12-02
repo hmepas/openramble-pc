@@ -239,11 +239,14 @@ public sealed class LibraryWindowTests : IDisposable
             }
 
             // Each cycle the same: the live row and the first header below it where they were the first time.
+            // Only where the first row under the header sits, not which it is: a filed recording keeps its
+            // start to the second, so it sorts above or below the newest seeded take (stamped to the tick)
+            // depending on whether a second turned between seeding and recording.
             if (recordingLayout is null) { recordingLayout = during; }
             else
             {
                 Assert.Equal(recordingLayout[0], during[0]);
-                Assert.Equal(recordingLayout[1], during[1]);
+                Assert.Equal(recordingLayout[1].Y, during[1].Y, 0.5);
             }
 
             Guid id = state.LiveRecordingId!.Value;

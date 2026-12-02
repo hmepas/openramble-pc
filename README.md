@@ -159,14 +159,14 @@ downloaded, verified and loaded. What the machine has to provide:
   in an Ubuntu 22.04 container and needs nothing newer than glibc 2.35, so the
   Linux build is meant to run on Ubuntu 22.04+, Debian 12+ and Fedora 36+. The
   .NET part is self-contained and asks for less.[^older-distros]
-  <!-- verify on Ubuntu -->
 
 [^older-distros]: Only ore is built for glibc 2.35. The transcribe.cpp
     libraries that still ship beside it (`libtranscribe.so`, `libggml-*.so`,
     used only with `OPENRAMBLE_ENGINE=tcpp`) are built on a rolling
     distribution and need glibc 2.43; on an older system that fallback does not
-    load, and the default engine is unaffected. An end-to-end run on Ubuntu
-    22.04 has not been made yet.
+    load, and the default engine is unaffected. Checked in an `ubuntu:22.04`
+    container: the command-line tool transcribes a file with ore there. The
+    desktop app itself has not been run on Ubuntu yet.
 - Optional: `libcanberra` for the attention sound, `xdg-utils` for the
   "Show recordings" menu item.
 
@@ -309,9 +309,8 @@ The macOS original is expected as a sibling checkout at `../openramble`
   ([csukuangfj/sherpa-onnx-pyannote-segmentation-3-0](https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0),
   revision `9403a690`), run through sherpa-onnx.
 - [WeSpeaker](https://github.com/wenet-e2e/wespeaker) ResNet34-LM trained on
-  VoxCeleb, by the WeSpeaker authors (Hongji Wang, Chengdong Liang, Shuai Wang,
-  Zhengyang Chen, Binbin Zhang, Xu Xiang, Yanlei Deng, Yanmin Qian;
-  CC-BY-4.0) — the speaker embedding model, downloaded with the one above as
+  VoxCeleb, by the WeSpeaker authors (wenet-e2e; CC-BY-4.0) — the speaker
+  embedding model, downloaded with the one above as
   k2-fsa's ONNX conversion (format change only)
   ([csukuangfj/speaker-embedding-models](https://huggingface.co/csukuangfj/speaker-embedding-models),
   `wespeaker_en_voxceleb_resnet34_LM.onnx`, revision `a8055d6d`); licence:

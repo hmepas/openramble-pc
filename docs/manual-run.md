@@ -204,7 +204,8 @@ app's.
 ## Known gaps vs the mac app (by design, this build)
 
 - No updater (local builds only, user decision).
-- No live preview during recording (offline-only ONNX export).
+- No live preview during recording on Windows (the Linux panel has one, per
+  pause-cut piece).
 - No acoustic vocabulary boost (parakeet-ctc-110m has no ONNX export);
   text replacements work fully.
 - "Learn from my corrections" is inert until a UIA TextPattern reader lands.

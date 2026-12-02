@@ -24,15 +24,54 @@ failure (0.9.0); recognition of long takes in pieces at natural pauses while
 the person is still speaking (0.25.0–0.25.1); the language hint and "Copy Last
 as Spoken" removed with the verbatim copy they needed (0.24.4, 0.25.2).
 
-What upstream did in that range that this port does not carry, and why:
+It then followed upstream to 0.42.1 (`0b99ec9`) and now stands at **0.47.0**
+(`9d0b786`). Brought over from 0.42.1–0.47.0:
+
+- **ore, upstream's own engine**, vendored in `third_party/ore` and the
+  default on Linux; transcribe.cpp stays reachable with
+  `OPENRAMBLE_ENGINE=tcpp`. See the engine section below.
+- **Text:** Russian self-corrections ("отмени последнее", "забудь это") and
+  spoken bullet lists ("bullet point", "новый пункт"); Clean Verbatim drops
+  hedges and repeated starts; written forms for spoken English e-mail
+  addresses and links; voice snippets (a trigger phrase expands into exact
+  text, carried in the dictionary export).
+- **Live preview** in the dictation panel — per pause-cut piece, see below.
+- **The Library:** `openramble meetings list|get` reads it from the command
+  line, "Copy for Agent" copies a recording as Markdown.
+- **Speaker identification**, off by default: sherpa-onnx's diarization with
+  pyannote segmentation 3.0 (MIT) and WeSpeaker ResNet34-LM (CC-BY-4.0) in
+  place of upstream's Core ML models, clustering threshold 0.75 (measured on
+  FLEURS speaker mixes; upstream's value belongs to a different clustering);
+  "Identify Speakers" on a finished recording, renamable speakers, and
+  `--diarize` on the command line.
+- **Diagnostics and audio:** the input level is measured on voiced frames only,
+  so a click cannot set the gain (upstream's QuietSpeech, with this port's own
+  target); the journal records which kind of microphone a take used.
+
+Left out of 0.42.1–0.47.0, by decision:
+
+- **Per-app modes UI, botless call detection, CoreSpotlight indexing, notch
+  placement, the menu-bar microphone switcher.** macOS surfaces, or no
+  counterpart worth building yet.
+- **Edit Mode and meeting summaries.** Both need a local LLM this port does not
+  ship.
+- **Voiceprints.** They need per-speaker embeddings, which sherpa-onnx's
+  diarization does not expose.
+- **Focused-field context terms.** There is no reader for a foreign
+  application's focused field (see "Learn from my corrections" below).
+- **StretchLevels** (reverted upstream) and the 35-second idle re-warm.
+- **Everything iOS.**
+
+What upstream did up to 0.27.0 that this port does not carry, and why:
 
 - **Meetings and recordings (0.26.0, 0.27.0).** Upstream records the
   microphone and, with permission, what the Mac plays, and transcribes both
   live in a Recordings window. Upstream itself keeps it out of its shared core
   because it rests on Core Audio process taps. Windows has WASAPI loopback and
   PipeWire has monitor sources, so a counterpart is possible — it is several
-  thousand lines of new capture, storage, export and window, and it is the one
-  feature deliberately left for a release of its own.
+  thousand lines of new capture, storage, export and window, and it was
+  deliberately left for a release of its own. It has since been ported as the
+  Library.
 - **Menu bar, Dock or both (0.20.0).** There is no Dock; the app lives in the
   notification area on both platforms.
 - **The engine machinery.** The private worker process (0.7.0), Neural Engine
@@ -41,8 +80,7 @@ What upstream did in that range that this port does not carry, and why:
   behaviours those mechanisms bought — instant key press with a reload riding
   under the voice, bounded waits, a take that is never silently dropped — are
   what was ported, not the mechanisms. The engine itself now follows upstream
-  on Linux (transcribe.cpp and Parakeet Ultra, 0.9.0–0.42.0); see the next
-  section.
+  on Linux (ore and Parakeet Ultra, 0.9.0–0.47.0); see the next section.
 - **Session tokens and file dispositions (0.7.0).** Upstream fences every
   late callback with a session identity and a per-recording disposition so a
   timed-out stop cannot touch the next take. The PC captures are not AVAudio
@@ -54,10 +92,23 @@ What upstream did in that range that this port does not carry, and why:
   no notion of a failed delete-intent lane; a kept recording is announced by
   its notice and lives in the recovery folder, as before.
 
-## The engine: transcribe.cpp on Linux, sherpa-onnx on Windows (for now)
+## The engine: ore on Linux, sherpa-onnx on Windows (for now)
 
-**Linux** recognizes the way upstream does: Parakeet Ultra (Moondream's further
-trained Parakeet TDT 0.6B v3) through transcribe.cpp, built from upstream's fork
+**Linux** recognizes the way upstream 0.47.0 does: Parakeet Ultra through
+**ore**, upstream's own plain-C engine, which reads the same GGUF and follows
+transcribe.cpp's arithmetic. Its sources are vendored unchanged in
+`third_party/ore`; `scripts/build-ore.sh` builds `libore.so` in a pinned Ubuntu
+22.04 container, so it needs nothing newer than glibc 2.35. The binding is
+`OreAdapter`, behind the same contract as the transcribe.cpp one. It runs on
+half the logical processors, at most eight, as transcribe.cpp does here (upstream
+caps ore at four; eight was about 1.6× faster on a 16-core desktop). Measured on
+FLEURS dev against transcribe.cpp on the same model: the same WER, about 10–19 %
+slower on an AVX-512 desktop, and a third less memory. `OPENRAMBLE_ENGINE=tcpp`
+switches back to transcribe.cpp, which still ships beside it and still needs
+glibc 2.43; everything below about transcribe.cpp describes that fallback.
+
+**transcribe.cpp** runs Parakeet Ultra (Moondream's further
+trained Parakeet TDT 0.6B v3), built from upstream's fork
 at the commit upstream 0.42 pins (`dacdba09`: 0.4.1, the Parakeet long-form fix,
 phrase boosting). The model is the one upstream's Windows and Linux builds
 download — handy-computer's GGUF at `a1539be1`, Q8_0, 740 MB; on a processor
@@ -82,9 +133,10 @@ Where it differs from upstream's own adapters, on purpose:
   builds them either way.
 - **No native cancellation callback.** The engine interface here takes no
   token; `LocalTranscriber` discards an answer it gave up on, as before.
-- **A quiet microphone is levelled first.** Upstream hands the engine the
-  samples as recorded. This port keeps its own `InputGain` (peak to 0.7, at
-  most +30 dB, never down) in front of every engine call. Measured on a laptop
+- **A quiet microphone is levelled first.** Upstream raises only speech under
+  −70 dBFS. This port keeps its own `InputGain` in front of every engine call:
+  measured on voiced frames only, as upstream's QuietSpeech does, their
+  95th-percentile peak brought to 0.5, at most +30 dB, never down. Measured on a laptop
   take at −48 dBFS RMS: Ultra alone returns "Раз аптека пять пришлось гулять.",
   with the gain "Раз два, три, четыре, пять, вышел зал, как гуляет." — the same
   text it gives for the take raised by 20 dB by hand.
@@ -119,22 +171,19 @@ last v3 install has moved.
 
 Not done. Local builds only, by decision. That's all.
 
-## No live preview while recording
+## Live preview updates per piece, not per word
 
-**What it would give:** partial text appearing in the overlay while you are
-still speaking, so you can spot a wrong start early.
-
-**Why it's not done:** neither app shows partial text any more. Upstream
-0.25.0 replaced the idea with something better for latency: the take is cut at
-natural pauses and each piece is recognized *during* the recording, so at
-key-up only the last few seconds are left to do. That part is ported
-(`SpeechSegmenter`, `StreamedSegmentRecognizer`, the same measured
-parameters: cuts only inside a pause of at least 700 ms, never before the
-take passes fifteen seconds, never a piece under two seconds). Showing the
-pieces as they arrive would be a small addition on top; it is not done because
-the recognized pieces are not final text — the dictionary and typography run
-once over the joined take — and a panel that shows words which then change
-reads as a bug.
+Upstream 0.47.0 shows the words recognized so far in the dictation panel. The
+model is not streamed here either: the take is cut at natural pauses and each
+piece is recognized *during* the recording (`SpeechSegmenter`,
+`StreamedSegmentRecognizer`: cuts only inside a pause of at least 700 ms, never
+before the take passes fifteen seconds, never a piece under two seconds), and
+the panel shows the joined raw text of the pieces done so far — two lines at
+most, oldest words cut first. So a short take shows nothing until it ends, and
+a long one grows at its pauses. The preview is raw recognition: the dictionary
+and typography still run once over the whole take, and only that text is
+inserted. It is never logged or announced. "Show live preview while dictating"
+turns it off. Linux only: the Windows panel does not show it yet.
 
 ## No acoustic vocabulary boost
 

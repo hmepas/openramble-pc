@@ -20,11 +20,12 @@ and WPF on one side; PipeWire, `/dev/input`, `wtype` and Avalonia on the other.
 > Upstream code and icon are used under the [MIT license](LICENSE).
 
 Recognition runs locally. On Linux it is Parakeet Ultra (Moondream's further
-trained NVIDIA Parakeet TDT 0.6B v3) through transcribe.cpp — the model and the
-runtime upstream ships, at the quantization its desktop builds use. On Windows,
+trained NVIDIA Parakeet TDT 0.6B v3) through ore, upstream's own plain-C engine
+— the model and the engine upstream ships, at the quantization its desktop
+builds use (transcribe.cpp, the engine before it, stays as a fallback). On Windows,
 for now, it is Parakeet TDT 0.6B v3 through sherpa-onnx, until a Windows build
 of the transcribe.cpp runtime exists (see
-[docs/differences-from-macos.md](docs/differences-from-macos.md#the-engine-transcribecpp-on-linux-sherpa-onnx-on-windows-for-now)).
+[docs/differences-from-macos.md](docs/differences-from-macos.md#the-engine-ore-on-linux-sherpa-onnx-on-windows-for-now)).
 Audio is never
 uploaded, there are no accounts and no analytics. Recent dictations **are**
 kept on this machine, with their audio, so you can replay, copy, re-recognize
@@ -62,6 +63,29 @@ that already runs on Linux. Use it from upstream (see its `docs/server.md`).
   still speaking, so a two-minute dictation becomes text almost as soon as you
   let go. Cuts only ever land in silence; a take without pauses is recognized
   whole, as before.
+- "Show live preview while dictating" (on by default) shows the words
+  recognized so far in the dictation panel. It updates piece by piece at your
+  pauses, not word by word, and shows the raw recognition; the inserted text is
+  the finished one. Linux only for now.
+- Voice snippets (Settings ▸ Dictionary): a trigger phrase such as "my
+  calendar" expands into exact text — a link, an address, a template. They
+  travel in the dictionary export file.
+- Spoken formatting: "bullet point", "new bullet", "новый пункт" or "буллет"
+  start a Markdown bullet in prose apps; "anna at gmail.com" and
+  "github.com slash openramble" are written as an address and a link. Clean
+  Verbatim also drops hedges ("you know", "типа", "короче" where commas set
+  them apart) and repeated starts, and takes back a Russian self-correction
+  ("отмени последнее", "забудь это") the way it takes back "scratch that".
+- Speaker identification, off by default (Settings ▸ Setup): once a meeting's
+  or an imported file's transcript is done, the other side is split into
+  Speaker 1, Speaker 2 … — your microphone stays "You". Turning it on downloads
+  the speaker model (~33 MB). "Identify Speakers" in the Library runs it on any
+  finished recording, and speakers can be renamed there.
+- The `openramble` command line (installable from Settings) transcribes audio
+  files (`openramble audio.m4a`, `--diarize` to label speakers once the speaker
+  model is installed) and reads the Library offline: `openramble meetings list
+  [--json]` and `openramble meetings get <id|latest> [--format
+  markdown|json|txt]`. "Copy for Agent" in the Library copies the same Markdown.
 
 ## Local data
 
@@ -84,9 +108,12 @@ cross-compiles from here and can only *run* on Windows. The Linux build also
 needs `cmake`, `ninja`, a C++17 compiler and `curl`: `scripts/build-linux.sh`
 first runs `scripts/build-transcribe.sh`, which fetches the transcribe.cpp fork
 at its pinned commit and builds the runtime into `artifacts/native/linux-x64`
-(a few minutes once; skipped afterwards). The libraries link against the build
+(a few minutes once; skipped afterwards). Those libraries link against the build
 machine's glibc, so a build meant for other distributions should be made on the
-oldest one it has to run on.
+oldest one it has to run on. It then runs `scripts/build-ore.sh`, which compiles
+ore (vendored in `third_party/ore`) inside a pinned `ubuntu:22.04` container, so
+it needs **Docker** (colima works); `ORE_BUILD_ON_HOST=1` compiles with the
+host's gcc instead, for a library that then needs the host's glibc.
 
 ```bash
 ./scripts/build-win.sh            # runs all tests, then publishes → dist/win-x64
@@ -128,18 +155,18 @@ downloaded, verified and loaded. What the machine has to provide:
   itself). `python3 scripts/keyd-keys.py` shows what actually arrives.
 - **ydotool** where `wtype` cannot work — GNOME and X11 sessions do not offer
   the virtual-keyboard protocol it speaks — with its daemon running.
-- **A recent glibc.** The speech runtime (`libtranscribe.so`, `libggml-*.so`)
-  is built on a rolling distribution and currently needs **glibc 2.43**, so the
-  build here does **not** run on Ubuntu 22.04 (2.35), 24.04 (2.39) or 25.10
-  (2.42), nor on Debian or Fedora releases older than that: the speech engine
-  does not load. To run it there, build it yourself on the oldest distribution it has
-  to run on (for example inside an `ubuntu:22.04` container): the libraries
-  then link against that glibc and run on it and on every newer one. The .NET
-  part is self-contained and is not affected.[^older-distros]
+- **glibc 2.35 or newer.** The speech engine, ore (`libore.so`), is built
+  in an Ubuntu 22.04 container and needs nothing newer than glibc 2.35, so the
+  Linux build is meant to run on Ubuntu 22.04+, Debian 12+ and Fedora 36+. The
+  .NET part is self-contained and asks for less.[^older-distros]
+  <!-- verify on Ubuntu -->
 
-[^older-distros]: A portable build for older distributions (Ubuntu 22.04 and
-    newer) is planned but not made yet. If you want it, open a feature request
-    at <https://github.com/hmepas/openramble-pc/issues> and it will be done.
+[^older-distros]: Only ore is built for glibc 2.35. The transcribe.cpp
+    libraries that still ship beside it (`libtranscribe.so`, `libggml-*.so`,
+    used only with `OPENRAMBLE_ENGINE=tcpp`) are built on a rolling
+    distribution and need glibc 2.43; on an older system that fallback does not
+    load, and the default engine is unaffected. An end-to-end run on Ubuntu
+    22.04 has not been made yet.
 - Optional: `libcanberra` for the attention sound, `xdg-utils` for the
   "Show recordings" menu item.
 
@@ -212,9 +239,9 @@ rest of the deviations in
 
 - `src/DictationCore` — platform-independent dictation logic, ported 1:1
   from the Swift original with its full test suite.
-- `src/LocalASR` — model install/verify/download lifecycle and the two
-  engine adapters: transcribe.cpp (P/Invoke, Parakeet Ultra) and sherpa-onnx
-  (Parakeet v3).
+- `src/LocalASR` — model install/verify/download lifecycle, the engine
+  adapters — ore (P/Invoke, Parakeet Ultra), transcribe.cpp (the same, as a
+  fallback) and sherpa-onnx (Parakeet v3) — and offline speaker diarization.
 - `src/OpenRamble.AppCore` — app policies (hotkey state machine, insertion
   policy, tray/overlay state), testable on Linux.
 - `src/OpenRamble.App` — WPF shell and Win32 adapters (keyboard hook,
@@ -246,8 +273,14 @@ The macOS original is expected as a sibling checkout at `../openramble`
 
 - [OpenRamble](https://github.com/mikwiseman/openramble) (MIT) — the
   original application this port rewrites, including its icon.
+- ore by Mik Wiseman (MIT) — upstream OpenRamble's speech recognition engine,
+  the default on Linux, vendored unchanged from `engine/` at upstream `9d0b786`
+  (0.47.0) in `third_party/ore`. It follows transcribe.cpp and ggml (both MIT)
+  in places listed in its `NOTICE.md`; the licence and those notices ship next
+  to the library as `ore-MIT.txt`.
 - [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) by CJ
-  Pais and the Handy team (MIT) — the speech recognition runtime on Linux,
+  Pais and the Handy team (MIT) — the fallback speech recognition runtime on
+  Linux (`OPENRAMBLE_ENGINE=tcpp`),
   built from upstream OpenRamble's fork
   ([mikwiseman/transcribe.cpp](https://github.com/mikwiseman/transcribe.cpp)
   at `dacdba09`: 0.4.1, the Parakeet long-form fix and phrase boosting). It
@@ -269,6 +302,20 @@ The macOS original is expected as a sibling checkout at `../openramble`
   ([hmepas/parakeet-tdt-0.6b-v3-int4](https://huggingface.co/hmepas/parakeet-tdt-0.6b-v3-int4),
   made by `scripts/quantize-parakeet-int4.py` from the
   [k2-fsa ONNX export](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3)).
+- [pyannote segmentation 3.0](https://huggingface.co/pyannote/segmentation-3.0)
+  by the pyannote.audio authors (MIT) — the speaker
+  segmentation model, downloaded when speaker identification is turned on as
+  k2-fsa's ONNX export
+  ([csukuangfj/sherpa-onnx-pyannote-segmentation-3-0](https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0),
+  revision `9403a690`), run through sherpa-onnx.
+- [WeSpeaker](https://github.com/wenet-e2e/wespeaker) ResNet34-LM trained on
+  VoxCeleb, by the WeSpeaker authors (Hongji Wang, Chengdong Liang, Shuai Wang,
+  Zhengyang Chen, Binbin Zhang, Xu Xiang, Yanlei Deng, Yanmin Qian;
+  CC-BY-4.0) — the speaker embedding model, downloaded with the one above as
+  k2-fsa's ONNX conversion (format change only)
+  ([csukuangfj/speaker-embedding-models](https://huggingface.co/csukuangfj/speaker-embedding-models),
+  `wespeaker_en_voxceleb_resnet34_LM.onnx`, revision `a8055d6d`); licence:
+  <https://creativecommons.org/licenses/by/4.0/>.
 - [NAudio](https://github.com/naudio/NAudio) (MIT) — WASAPI capture.
 - [Velopack](https://github.com/velopack/velopack) (MIT) — installer and
   in-place upgrades on Windows.

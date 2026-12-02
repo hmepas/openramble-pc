@@ -595,11 +595,67 @@ public sealed partial class SettingsWindow : Window, IDictationSink
         ReplacementList.IsEnabled = state.IsDictionaryEditable;
         ReplacementList.IsVisible = state.Replacements.Count > 0;
         DictionaryEmpty.IsVisible = state.Replacements.Count == 0;
-        ExportButton.IsEnabled = state.Replacements.Count > 0;
+        ExportButton.IsEnabled = state.Replacements.Count > 0 || state.Snippets.Count > 0;
         DictionaryProblem.Text = state.DictionaryProblem?.Message ?? string.Empty;
         DictionaryProblem.Foreground = StatusBrushes.Attention;
         DictionaryProblem.IsVisible = state.DictionaryProblem is not null;
         LearnToggle.IsChecked = state.LearnFromEdits;
+        RenderSnippets();
+    }
+
+    private void RenderSnippets()
+    {
+        SnippetList.ItemsSource = state.Snippets;
+        SnippetList.IsEnabled = state.AreSnippetsEditable;
+        SnippetList.IsVisible = state.Snippets.Count > 0;
+        SnippetsEmpty.IsVisible = state.Snippets.Count == 0;
+        SnippetsProblem.Text = state.SnippetsProblem?.Message ?? string.Empty;
+        SnippetsProblem.Foreground = StatusBrushes.Attention;
+        SnippetsProblem.IsVisible = state.SnippetsProblem is not null;
+        RenderSnippetButton();
+    }
+
+    /// <summary>
+    /// "Update" when the trigger is one already stored: adding it replaces that snippet's text
+    /// instead of making a second row.
+    /// </summary>
+    private void RenderSnippetButton()
+    {
+        string trigger = (TriggerBox.Text ?? string.Empty).Trim();
+        bool known = state.Snippets.Any(snippet =>
+            string.Equals(snippet.Trigger, trigger, StringComparison.OrdinalIgnoreCase));
+        AddSnippetButton.Content = known ? "Update" : "Add";
+        AddSnippetButton.IsEnabled = state.AreSnippetsEditable
+            && trigger.Length > 0
+            && !string.IsNullOrEmpty(ExpansionBox.Text);
+    }
+
+    private void OnSnippetBoxChanged(object? sender, TextChangedEventArgs args) => RenderSnippetButton();
+
+    private void OnSnippetSelected(object? sender, SelectionChangedEventArgs args)
+    {
+        if (SnippetList.SelectedItem is not VoiceSnippet selected) { return; }
+        TriggerBox.Text = selected.Trigger;
+        ExpansionBox.Text = selected.Expansion;
+    }
+
+    private void OnAddSnippet(object? sender, RoutedEventArgs args)
+    {
+        state.AddSnippet(TriggerBox.Text ?? string.Empty, ExpansionBox.Text ?? string.Empty);
+        TriggerBox.Text = string.Empty;
+        ExpansionBox.Text = string.Empty;
+        RenderSnippets();
+    }
+
+    private void OnRemoveSnippet(object? sender, RoutedEventArgs args)
+    {
+        if (SnippetList.SelectedItem is not VoiceSnippet selected) { return; }
+        int index = state.Snippets.ToList().IndexOf(selected);
+        if (index < 0) { return; }
+        state.RemoveSnippets([index]);
+        TriggerBox.Text = string.Empty;
+        ExpansionBox.Text = string.Empty;
+        RenderSnippets();
     }
 
     private void OnAddReplacement(object? sender, RoutedEventArgs args)

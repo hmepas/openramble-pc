@@ -321,6 +321,49 @@
             </local:BlockRow>
           </local:BlockSection>
 
+          <!-- Voice snippets: a spoken trigger expands into exact text. Selecting a row loads it
+               into the boxes below; adding a known trigger replaces its text. -->
+          <StackPanel DockPanel.Dock="Bottom" Margin="0,24,0,0">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="sectionHeader" Text="Voice snippets" VerticalAlignment="Center" />
+              <Button Grid.Column="1" x:Name="RemoveSnippetButton" Classes="quiet" Content="Remove selected" Click="OnRemoveSnippet"
+                      automation:AutomationProperties.Name="Remove selected snippet" />
+            </Grid>
+            <Border Classes="hairline" Margin="0,6,0,0" />
+            <TextBlock Classes="detail" TextWrapping="Wrap" Margin="12,8,0,0"
+                       Text="Say a short phrase such as “my calendar” to expand it verbatim into a link, address, or template. Expands completely offline." />
+            <TextBlock x:Name="SnippetsProblem" Classes="problem" Margin="0,8,0,0" IsVisible="False" />
+            <TextBlock x:Name="SnippetsEmpty" Classes="detail" Margin="12,8"
+                       Text="No voice snippets yet. Add a trigger phrase on the left and the exact text or link to insert on the right."
+                       IsVisible="False" />
+            <ListBox x:Name="SnippetList" Background="Transparent" MaxHeight="160" Margin="0,4,0,0"
+                     SelectionChanged="OnSnippetSelected"
+                     automation:AutomationProperties.Name="Voice snippets">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="core:VoiceSnippet">
+                  <Grid ColumnDefinitions="240,*">
+                    <TextBlock Grid.Column="0" Text="{Binding Trigger}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1" Text="{Binding Expansion}" FontFamily="monospace"
+                               MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <Grid ColumnDefinitions="*,Auto,*,Auto" ColumnSpacing="8" Margin="0,12,0,0">
+              <TextBox x:Name="TriggerBox" Watermark="Trigger phrase" VerticalAlignment="Top"
+                       TextChanged="OnSnippetBoxChanged"
+                       automation:AutomationProperties.Name="When I say" />
+              <TextBlock Grid.Column="1" Classes="body" Text="→" VerticalAlignment="Top" Margin="0,6,0,0" />
+              <TextBox Grid.Column="2" x:Name="ExpansionBox" Watermark="Exact text, link, or template"
+                       AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="120"
+                       TextChanged="OnSnippetBoxChanged"
+                       automation:AutomationProperties.Name="Insert text" />
+              <Button Grid.Column="3" x:Name="AddSnippetButton" Classes="ink" Content="Add" Click="OnAddSnippet"
+                      VerticalAlignment="Top"
+                      automation:AutomationProperties.Name="Add voice snippet" />
+            </Grid>
+          </StackPanel>
+
           <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,*,Auto" ColumnSpacing="8" Margin="0,12,0,0">
             <TextBox x:Name="SpokenBox" Watermark="Spoken phrase"
                      automation:AutomationProperties.Name="Heard as" />
@@ -335,9 +378,9 @@
             <TextBlock Classes="sectionHeader" Text="Replacements" VerticalAlignment="Center" />
             <StackPanel Grid.Column="1" Classes="control" Spacing="4">
               <Button Classes="quiet" Content="Import…" Click="OnImportDictionary"
-                      automation:AutomationProperties.HelpText="Adds phrases from an OpenRamble dictionary file" />
+                      automation:AutomationProperties.HelpText="Adds phrases and snippets from an OpenRamble dictionary file" />
               <Button x:Name="ExportButton" Classes="quiet" Content="Export…" Click="OnExportDictionary"
-                      automation:AutomationProperties.HelpText="Saves all phrases to a file" />
+                      automation:AutomationProperties.HelpText="Saves all phrases and snippets to a file" />
               <Button Classes="quiet" Content="Remove selected" Click="OnRemoveReplacement" />
             </StackPanel>
           </Grid>

@@ -64,6 +64,7 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
     /// <summary>Keeps one level update in flight at a time. See <see cref="LevelUpdateGate"/>.</summary>
     private readonly LevelUpdateGate levelGate = new();
     private readonly ReplacementsStore replacementsStore;
+    private readonly SnippetsStore snippetsStore;
     private readonly EditLearningWatcher editWatcher;
     private readonly LocalTranscriber? transcriber;
     private readonly string? bundledModelDirectory;
@@ -164,6 +165,10 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
         ReplacementsStore.Load loaded = replacementsStore.Read();
         replacements = loaded.Replacements;
         dictionaryProblem = loaded.Problem;
+        snippetsStore = new SnippetsStore(Path.Combine(paths.Support(), "snippets.json"));
+        SnippetsStore.Load loadedSnippets = snippetsStore.Read();
+        snippets = loadedSnippets.Snippets;
+        snippetsProblem = loadedSnippets.Problem;
 
         (overlay as IOverlayPlacementConfiguring)?.Placement = overlayPlacement;
 

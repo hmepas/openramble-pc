@@ -29,6 +29,8 @@ public sealed partial class AppState
     private IReadOnlyList<RecentDictation> recentDictations = [];
     private ReplacementsStore.Problem? dictionaryProblem;
     private IReadOnlyList<DictionaryReplacement> replacements;
+    private ReplacementsStore.Problem? snippetsProblem;
+    private IReadOnlyList<VoiceSnippet> snippets;
     private DictationHotkey hotkey;
     private bool soundsEnabled;
     private bool learnFromEdits;
@@ -295,6 +297,22 @@ public sealed partial class AppState
             if (Set(ref replacements, value)) { PublishVocabulary(); }
         }
     }
+
+    /// <summary>What is wrong with the stored snippets. Until <c>null</c>, they are read-only.</summary>
+    public ReplacementsStore.Problem? SnippetsProblem
+    {
+        get { lock (gate) { return snippetsProblem; } }
+        private set => Set(ref snippetsProblem, value);
+    }
+
+    /// <summary>Voice snippets: spoken triggers that expand into exact links, addresses, or templates.</summary>
+    public IReadOnlyList<VoiceSnippet> Snippets
+    {
+        get { lock (gate) { return snippets; } }
+        private set => Set(ref snippets, value);
+    }
+
+    public bool AreSnippetsEditable => SnippetsProblem is null;
 
     public DictationHotkey Hotkey
     {

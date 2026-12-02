@@ -292,7 +292,7 @@
         <Border Classes="page">
           <StackPanel Spacing="40">
             <local:BlockSection Header="Speech model"
-                                Footer="Parakeet Ultra runs entirely on this PC, through transcribe.cpp on the processor. A PC that already holds the earlier model, Parakeet TDT 0.6B v3, keeps dictating with it until Ultra is downloaded and ready. Once downloaded and verified, recognition works offline — audio is never uploaded. The model picks the language from the sound itself, including mid-sentence switches, so there is nothing to choose here. Audio is retained only after a disclosed technical failure or interrupted process, then pruned within seven days; those takes are listed in the Library.">
+                                Footer="Parakeet Ultra runs entirely on this PC, through the ore engine on the processor. A PC that already holds the earlier model, Parakeet TDT 0.6B v3, keeps dictating with it until Ultra is downloaded and ready. Once downloaded and verified, recognition works offline — audio is never uploaded. The model picks the language from the sound itself, including mid-sentence switches, so there is nothing to choose here. Audio is retained only after a disclosed technical failure or interrupted process, then pruned within seven days; those takes are listed in the Library.">
               <local:SetupRow x:Name="ModelRow" />
               <!-- The newer model, offered while the one already installed keeps dictating. -->
               <Border x:Name="UpgradeDivider" Classes="hairline" IsVisible="False" />
@@ -301,7 +301,7 @@
 
             <!-- Upstream keeps this on its Setup page too: an optional model of its own. -->
             <local:BlockSection Header="Speaker identification"
-                                Footer="Separates the speakers in meetings and imported audio files completely on this PC. In a meeting your microphone stays “You”; the other side is split into Speaker 1, Speaker 2 and so on, which you can rename in the Library. Saved Voiceprints stay strictly on this device.">
+                                Footer="Separates the speakers in meetings and imported audio files completely on this PC. In a meeting your microphone stays “You”; the other side is split into Speaker 1, Speaker 2 and so on, which you can rename in the Library. Saved voiceprints stay strictly on this PC.">
               <local:BlockRow Title="Identify speakers in meetings"
                               Detail="Once a meeting's or an imported file's transcript is done. Turning this on downloads the speaker model.">
                 <StackPanel Classes="control">

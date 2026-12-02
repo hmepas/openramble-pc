@@ -116,7 +116,7 @@ public sealed class RecordingDetailView : UserControl
     /// </summary>
     private readonly CheckBox rememberVoice = new()
     {
-        Content = "Remember this voice on this device",
+        Content = "Remember this voice on this PC",
         FontSize = 12,
         MinHeight = 24,
         VerticalAlignment = VerticalAlignment.Center,

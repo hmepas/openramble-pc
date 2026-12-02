@@ -590,7 +590,7 @@ public sealed class LibraryWindowTests : IDisposable
 
     private static CheckBox? RememberVoiceOf(RecordingDetailView detail) =>
         detail.GetVisualDescendants().OfType<CheckBox>()
-            .SingleOrDefault(box => Equals(box.Content, "Remember this voice on this device") && box.IsEffectivelyVisible);
+            .SingleOrDefault(box => Equals(box.Content, "Remember this voice on this PC") && box.IsEffectivelyVisible);
 
     /// <summary>
     /// "Remember this voice" sits beside the editor only for a speaker whose voice the recording

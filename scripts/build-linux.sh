@@ -15,6 +15,9 @@ VERSION="${VERSION:-0.1.$(git rev-list --count HEAD)}"
 # The transcribe.cpp runtime is native code built from a pinned commit; a second run for the same
 # commit is a no-op. src/LocalASR carries the result into every build below.
 ./scripts/build-transcribe.sh
+# ore, upstream's own engine, vendored in third_party/ore; built in an Ubuntu 22.04 container so it
+# runs on glibc 2.35. After build-transcribe.sh, which empties the folder when it rebuilds.
+./scripts/build-ore.sh
 
 dotnet test --nologo -v q
 dotnet publish src/OpenRamble.App.Linux -c Release -r linux-x64 --self-contained -o "$OUT" -p:Version="$VERSION"
@@ -25,9 +28,9 @@ dotnet publish src/AsrBench -c Release -f net10.0 -r linux-x64 --self-contained 
 # The recognition engines are native, and a publish that quietly dropped one produces an
 # application that starts, downloads 740 MB and then cannot transcribe a word. Cheaper to fail
 # here. transcribe.cpp runs Parakeet Ultra - libtranscribe needs its two ggml libraries and at
-# least the baseline CPU backend module; sherpa-onnx runs Parakeet v3 for a machine that still
-# holds it.
-for library in libtranscribe.so libggml.so.0 libggml-base.so.0 libggml-cpu-x64.so \
+# least the baseline CPU backend module; libore is upstream's engine for the same models;
+# sherpa-onnx runs Parakeet v3 for a machine that still holds it.
+for library in libtranscribe.so libggml.so.0 libggml-base.so.0 libggml-cpu-x64.so libore.so \
     libsherpa-onnx-c-api.so libonnxruntime.so; do
     test -f "$OUT/$library" || { echo "missing native library: $OUT/$library" >&2; exit 1; }
 done

@@ -109,6 +109,18 @@ public sealed class RecordingDetailView : UserControl
     private readonly Button speakerOfferButton = new() { Classes = { "plain" }, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
     private readonly Border speakerOffer = new() { Classes = { "content" }, Padding = new Thickness(16, 10), Margin = new Thickness(0, 8, 0, 0), IsVisible = false };
     private readonly TextBox speakerEditor = new() { FontSize = 12, MinWidth = 180, Padding = new Thickness(6, 2), MinHeight = 24 };
+
+    /// <summary>
+    /// Beside the speaker editor (upstream's "Remember this voice locally", on by default): only
+    /// for a speaker whose voice the recording kept, since nothing else can become a voiceprint.
+    /// </summary>
+    private readonly CheckBox rememberVoice = new()
+    {
+        Content = "Remember this voice on this device",
+        FontSize = 12,
+        MinHeight = 24,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
     private readonly Button exportButton = new() { Classes = { "icon" }, Content = new LucideIcon { Data = ShareIcon }, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12, 0, 0, 0) };
     private readonly Grid transportBar = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,Auto,*,Auto"), Margin = new Thickness(36, 10) };
     private readonly Button playButton = new() { Classes = { "icon" }, Width = 40, Height = 40, Content = LibraryLook.Icon("IconPlay", 18) };
@@ -193,6 +205,10 @@ public sealed class RecordingDetailView : UserControl
         speakerEditor.GotFocus += (_, _) => speakerRename.EditorFocused();
         speakerEditor.LostFocus += (_, _) => Dispatcher.UIThread.Post(OnSpeakerEditorLeft, DispatcherPriority.Background);
         AutomationProperties.SetName(speakerEditor, "Speaker name");
+        // Part of the editor: the caret moving onto it does not commit, and Return or Escape on it
+        // do what they do in the box (before the check box would take Return as a click).
+        rememberVoice.AddHandler(KeyDownEvent, OnSpeakerEditorKey, RoutingStrategies.Tunnel);
+        rememberVoice.LostFocus += (_, _) => Dispatcher.UIThread.Post(OnSpeakerEditorLeft, DispatcherPriority.Background);
         AutomationProperties.SetName(exportButton, "Export");
         ToolTip.SetTip(exportButton, "Export transcript or audio, or copy for an agent");
         // The whole title line takes the double-click, not only the glyphs of the title.
@@ -664,6 +680,7 @@ public sealed class RecordingDetailView : UserControl
         renderedSpeakers = speakerKey;
 
         (speakerEditor.Parent as Panel)?.Children.Remove(speakerEditor);
+        (rememberVoice.Parent as Panel)?.Children.Remove(rememberVoice);
         transcript.Children.Clear();
         rows.Clear();
         highlighted = null;
@@ -717,6 +734,7 @@ public sealed class RecordingDetailView : UserControl
         if (renamingSpeaker == speakerId)
         {
             heading.Children.Add(speakerEditor);
+            if (CanRememberVoice(speakerId)) { heading.Children.Add(rememberVoice); }
             return heading;
         }
 
@@ -967,6 +985,7 @@ public sealed class RecordingDetailView : UserControl
         renamingSpeaker = speakerId;
         speakerEditor.Text = recording.SpeakerNames.GetValueOrDefault(speakerId) ?? string.Empty;
         speakerEditor.Watermark = speakerId;
+        rememberVoice.IsChecked = true;
         RenderTranscript();
         // As the title: the caret moves once the editor is laid out and the click has let go.
         Dispatcher.UIThread.Post(() =>
@@ -1000,13 +1019,17 @@ public sealed class RecordingDetailView : UserControl
     /// <summary>As the title's: the caret gone elsewhere in this window commits.</summary>
     private void OnSpeakerEditorLeft()
     {
-        if (speakerEditor.IsFocused) { return; }
+        if (speakerEditor.IsFocused || rememberVoice.IsFocused) { return; }
         IInputElement? now = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
         bool elsewhereInWindow = now is Visual visual
             && visual.GetVisualRoot() == this.GetVisualRoot()
-            && !speakerEditor.IsVisualAncestorOf(visual);
+            && !speakerEditor.IsVisualAncestorOf(visual)
+            && !rememberVoice.IsVisualAncestorOf(visual);
         if (speakerRename.FocusLeft(elsewhereInWindow)) { SaveSpeaker(); }
     }
+
+    /// <summary>The recording kept this speaker's voice, so naming them can remember it.</summary>
+    private bool CanRememberVoice(string speakerId) => recording?.SpeakerEmbeddings.ContainsKey(speakerId) == true;
 
     private void SaveSpeaker()
     {
@@ -1014,12 +1037,13 @@ public sealed class RecordingDetailView : UserControl
         renamingSpeaker = null;
         if (recording is { } current && speakerId is not null)
         {
-            state.RenameSpeaker(current.Id, speakerId, speakerEditor.Text);
+            bool remember = CanRememberVoice(speakerId) && rememberVoice.IsChecked == true;
+            state.RenameSpeaker(current.Id, speakerId, speakerEditor.Text, saveAsVoiceprint: remember);
             // The names as stored now, before the state's change arrives.
             if (state.Recordings.FirstOrDefault(listed => listed.Id == current.Id) is { } renamed) { recording = renamed; }
         }
 
-        bool hadCaret = speakerEditor.IsFocused;
+        bool hadCaret = speakerEditor.IsFocused || rememberVoice.IsFocused;
         RenderTranscript();
         if (hadCaret) { Focus(); }
     }

@@ -301,7 +301,7 @@
 
             <!-- Upstream keeps this on its Setup page too: an optional model of its own. -->
             <local:BlockSection Header="Speaker identification"
-                                Footer="Separates the speakers in meetings and imported audio files completely on this PC. In a meeting your microphone stays “You”; the other side is split into Speaker 1, Speaker 2 and so on, which you can rename in the Library.">
+                                Footer="Separates the speakers in meetings and imported audio files completely on this PC. In a meeting your microphone stays “You”; the other side is split into Speaker 1, Speaker 2 and so on, which you can rename in the Library. Saved Voiceprints stay strictly on this device.">
               <local:BlockRow Title="Identify speakers in meetings"
                               Detail="Once a meeting's or an imported file's transcript is done. Turning this on downloads the speaker model.">
                 <StackPanel Classes="control">
@@ -313,6 +313,27 @@
               </local:BlockRow>
               <Border Classes="hairline" />
               <local:SetupRow x:Name="SpeakerModelRow" />
+              <TextBlock x:Name="VoiceprintsProblem" Classes="problem" Margin="0,8,0,8" IsVisible="False" />
+              <!-- Saved voiceprints (upstream 0.47): one row each, built in code, then Delete All,
+                   which asks again in its own row rather than in a dialog. -->
+              <StackPanel x:Name="VoiceprintRows"
+                          automation:AutomationProperties.Name="Saved voiceprints" />
+              <StackPanel x:Name="DeleteAllVoiceprintsRow" IsVisible="False">
+                <Border Classes="hairline" />
+                <local:BlockRow x:Name="DeleteAllVoiceprintsBlock" Title="Saved voiceprints">
+                  <StackPanel Classes="control">
+                    <Button x:Name="DeleteAllVoiceprintsButton" Classes="quiet" Content="Delete All…"
+                            Click="OnDeleteAllVoiceprints"
+                            automation:AutomationProperties.Name="Delete all voiceprints" />
+                    <Button x:Name="CancelDeleteAllVoiceprintsButton" Classes="quiet" Content="Cancel"
+                            Click="OnCancelDeleteAllVoiceprints" IsVisible="False"
+                            automation:AutomationProperties.Name="Keep the voiceprints" />
+                    <Button x:Name="ConfirmDeleteAllVoiceprintsButton" Classes="plain" Content="Delete All"
+                            Click="OnConfirmDeleteAllVoiceprints" IsVisible="False"
+                            automation:AutomationProperties.Name="Confirm delete all voiceprints" />
+                  </StackPanel>
+                </local:BlockRow>
+              </StackPanel>
             </local:BlockSection>
 
             <local:BlockSection Header="Permissions"

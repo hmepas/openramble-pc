@@ -156,16 +156,15 @@ public static class TrailingCommandParser
 /// | 3 | span detection                 | first calculation of protected pieces                                        |
 /// | 4 | dictionary: phonetic selection | guesses - only outside of spans                                              |
 /// | 5 | Clean Verbatim                 | deletes hesitations, stutters, spoken corrections - never rewords; spans are atomic |
-/// | 6 | (snippets)                     | reserved, no stage in this wave                                              |
+/// | 6 | written forms                  | a spoken e-mail address or link as written: "at" -> "@", "slash" -> "/"; spans untouched |
 /// | 6.5 | spoken lists                 | "bullet point", "новый пункт" -> Markdown bullets; prose mode only, spans untouched |
 /// | 7 | typography-fold                | 12 characters, no spans                                                      |
 /// | 8 | polisher                       | spaces, punctuation, first letter - outside of spans                         |
 /// | 9 | materialize NewLine            | strictly last: the polisher trims the line break                             |
 /// </code>
 ///
-/// Stage 6 is reserved <b>as a comment, not as code</b>: a stub that does
-/// nothing is a ceremony, not a contract. When it appears it stands between
-/// 5 and 7, and the span gate will pick it up itself.
+/// Snippets, when they come, stand at stage 6 too, after cleanup and before
+/// typography, and the span gate will pick them up itself.
 ///
 /// The key to the entire protection model: <b>exact replacement comes before spans exist
 /// at all</b>. This is the rule "the clear will of a person is higher than the protection of a
@@ -279,11 +278,15 @@ public sealed record TextPipeline : ITextProcessing
             protectedWords: CleanVerbatim.ProtectedWords(replacements),
             mode: mode);
 
+        // Stage 6: a spoken e-mail address or link in its written form. It
+        // rewrites only the words of the form it matches.
+        string written = WrittenForms.Write(cleaned);
+
         // Stage 6.5: explicit spoken bullets in prose mode only.
         string listed = SpokenLists.Format(
-            cleaned,
+            written,
             mode,
-            ProtectedSpanDetector.Detect(cleaned));
+            ProtectedSpanDetector.Detect(written));
 
         // Stage 7: collapsing typography outside of spans.
         string folded = TypographyFold.Fold(

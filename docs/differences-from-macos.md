@@ -46,6 +46,12 @@ It then followed upstream to 0.42.1 (`0b99ec9`) and now stands at **0.47.0**
   mixes; upstream's value belongs to a different clustering);
   "Identify Speakers" on a finished recording, renamable speakers, and
   `--diarize` on the command line.
+- **Voiceprints:** renaming a speaker can remember the voice on this PC, and
+  later recordings (and `--diarize`) name it. sherpa-onnx's diarization does not
+  hand out per-speaker embeddings, so CAM++ runs once more over each speaker's
+  turns. Each voiceprint is tied to the model that made it; the match threshold
+  is 0.70 (upstream's 0.62 is for WeSpeaker and matched different people on a
+  real call).
 - **Diagnostics and audio:** the input level is measured on voiced frames only,
   so a click cannot set the gain (upstream's QuietSpeech, with this port's own
   target); the journal records which kind of microphone a take used.
@@ -57,8 +63,6 @@ Left out of 0.42.1–0.47.0, by decision:
   counterpart worth building yet.
 - **Edit Mode and meeting summaries.** Both need a local LLM this port does not
   ship.
-- **Voiceprints.** They need per-speaker embeddings, which sherpa-onnx's
-  diarization does not expose.
 - **Focused-field context terms.** There is no reader for a foreign
   application's focused field (see "Learn from my corrections" below).
 - **StretchLevels** (reverted upstream) and the 35-second idle re-warm.

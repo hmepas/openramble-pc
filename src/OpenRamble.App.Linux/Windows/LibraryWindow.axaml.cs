@@ -301,6 +301,7 @@ public sealed partial class LibraryWindow : Window, IDictationSink
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
 
         var fresh = new List<LibraryRow>();
+        List<LibraryItem> before = listed;
         listed = [];
         // The recording in progress is pinned above everything, whatever the scope or search
         // (upstream RecordingsList.swift).
@@ -332,9 +333,16 @@ public sealed partial class LibraryWindow : Window, IDictationSink
                 if (ItemList.ContainerFromItem(changed) is ListBoxItem container) { Decorate(container, changed); }
             }
 
-            // What is selected has to be something the list still shows; nothing left - the first.
+            // What is selected has to be something the list still shows. When the selection went
+            // away (deleted), its neighbour takes over - the next row that is still listed, else the
+            // one before - so a second Delete removes the row the person is looking at, not the
+            // newest one at the top. Nothing to go by - the first.
             var available = listed.Select(item => item.Id).ToHashSet();
+            Guid? neighbour = selection.Count > 0 && !selection.Overlaps(available)
+                ? Neighbour(before, selection, available)
+                : null;
             selection.IntersectWith(available);
+            if (selection.Count == 0 && neighbour is { } next) { selection = [next]; }
             if (selection.Count == 0 && listed.Count > 0) { selection = [listed[0].Id]; }
             LibraryRow? selected = ApplySelectionToList();
             if (refiltered) { ItemList.Scroll?.Offset = default; }
@@ -580,6 +588,25 @@ public sealed partial class LibraryWindow : Window, IDictationSink
                 row.Status = RecordingsPlaceholder.ImportLine(recording.Id, activity, isDictating);
             }
         }
+    }
+
+    /// <summary>
+    /// The row to select once <paramref name="gone"/> left the list: the first row after the first
+    /// gone one that is still listed, else the nearest still-listed row before it.
+    /// </summary>
+    private static Guid? Neighbour(List<LibraryItem> before, HashSet<Guid> gone, HashSet<Guid> available)
+    {
+        int index = before.FindIndex(item => gone.Contains(item.Id));
+        if (index < 0) { return null; }
+        for (int i = index + 1; i < before.Count; i++)
+        {
+            if (available.Contains(before[i].Id)) { return before[i].Id; }
+        }
+        for (int i = index - 1; i >= 0; i--)
+        {
+            if (available.Contains(before[i].Id)) { return before[i].Id; }
+        }
+        return null;
     }
 
     private static string FirstWords(string text)

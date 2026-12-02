@@ -446,7 +446,7 @@ public sealed class LibraryWindowTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void DeletingTwoDictationsChosenWithCtrlClickSelectsTheFirstRemaining()
+    public void DeletingTwoDictationsChosenWithCtrlClickSelectsTheirNeighbour()
     {
         Seed();
         AppState state = harness.MakeState();
@@ -454,6 +454,10 @@ public sealed class LibraryWindowTests : IDisposable
         double header = FirstHeaderY();
         const string second = "take number 1 with a few words in it", third = "take number 2 with a few words in it";
         int count = state.History.Count;
+        // The row after the deleted block in the list as it was, not the first row of the list.
+        List<string?> names = [.. Rows().Where(row => !row.Classes.Contains("dayHeader")).Select(Name)];
+        int last = Math.Max(names.IndexOf(second), names.IndexOf(third));
+        string? neighbour = names[last + 1];
 
         Click(Row(second));
         Click(Row(third), RawInputModifiers.Control);
@@ -464,8 +468,7 @@ public sealed class LibraryWindowTests : IDisposable
         Assert.Equal(count - 2, state.History.Count);
         Assert.DoesNotContain(state.History, entry => entry.Text is second or third);
         Assert.DoesNotContain(Rows(), row => Name(row) is second or third);
-        ListBoxItem first = Rows().First(row => !row.Classes.Contains("dayHeader"));
-        Assert.Equal([Name(first)], SelectedNames());
+        Assert.Equal([neighbour], SelectedNames());
         Assert.Equal(header, FirstHeaderY(), 0.5);
         Assert.Equal(default, Offset);
     }
@@ -494,24 +497,26 @@ public sealed class LibraryWindowTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void BackspaceDeletesEverySelectedRowAndAgainTheNext()
+    public async Task BackspaceDeletesEverySelectedRowAndAgainTheNext()
     {
         Seed();
         AppState state = harness.MakeState();
         Open(state);
         const string second = "take number 1 with a few words in it", fourth = "take number 3 with a few words in it";
-        int count = state.History.Count;
+        int count = state.Recordings.Count + state.History.Count;
 
         Click(Row(second));
         Click(Row(fourth), RawInputModifiers.Shift);
         Assert.Equal(3, SelectedNames().Count);
 
         Press(Key.Back, PhysicalKey.Backspace);
-        Assert.Equal(count - 3, state.History.Count);
-        Assert.Single(SelectedNames());
+        Assert.Equal(count - 3, state.Recordings.Count + state.History.Count);
+        // The row after the block takes over - here a recording, whose trash is asynchronous.
+        string? next = Assert.Single(SelectedNames());
 
         Press(Key.Back, PhysicalKey.Backspace);
-        Assert.Equal(count - 4, state.History.Count);
+        await Ui.WaitFor("the next row is gone too", () => state.Recordings.Count + state.History.Count == count - 4);
+        Assert.DoesNotContain(Rows(), row => Name(row) == next);
     }
 
     [AvaloniaFact]

@@ -12,6 +12,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DictationCore;
 using DictationCore.Audio;
+using LocalASR;
 using OpenRamble.App.Linux.Controls;
 using OpenRamble.AppCore;
 
@@ -103,6 +104,11 @@ public sealed class RecordingDetailView : UserControl
     private readonly MenuItem exportTranscript = new() { Header = "Export Transcript…" };
     private readonly MenuItem exportAudio = new() { Header = "Export Audio…" };
     private readonly MenuItem copyForAgent = new() { Header = "Copy for Agent" };
+    private readonly Button identifyButton = new() { Classes = { "plain" }, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12, 0, 0, 0) };
+    private readonly TextBlock speakerOfferLine = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button speakerOfferButton = new() { Classes = { "plain" }, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+    private readonly Border speakerOffer = new() { Classes = { "content" }, Padding = new Thickness(16, 10), Margin = new Thickness(0, 8, 0, 0), IsVisible = false };
+    private readonly TextBox speakerEditor = new() { FontSize = 12, MinWidth = 180, Padding = new Thickness(6, 2), MinHeight = 24 };
     private readonly Button exportButton = new() { Classes = { "icon" }, Content = new LucideIcon { Data = ShareIcon }, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12, 0, 0, 0) };
     private readonly Grid transportBar = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,Auto,*,Auto"), Margin = new Thickness(36, 10) };
     private readonly Button playButton = new() { Classes = { "icon" }, Width = 40, Height = 40, Content = LibraryLook.Icon("IconPlay", 18) };
@@ -125,6 +131,17 @@ public sealed class RecordingDetailView : UserControl
     private bool playWhenLoaded;
     private string? audioPath;
     private readonly TitleRenameSession rename = new();
+
+    /// <summary>Naming a diarized speaker inline, in its heading: the same open-edit-close rules as the title.</summary>
+    private readonly TitleRenameSession speakerRename = new();
+    private string? renamingSpeaker;
+
+    /// <summary>What the headings were drawn with: a new name or an open editor redraws them.</summary>
+    private string? renderedSpeakers;
+
+    /// <summary>"Identify Speakers" was pressed without the speaker model: the offer to download it shows.</summary>
+    private bool offeringSpeakerModel;
+    private ModelStatus.Action? speakerOfferAction;
     private bool attached;
     private bool updatingSlider;
 
@@ -156,6 +173,26 @@ public sealed class RecordingDetailView : UserControl
             if (recording is { } shown) { state.CopyForAgent(shown.Id); }
         };
         exportButton.Flyout = new MenuFlyout { Items = { exportTranscript, exportAudio, copyForAgent } };
+        identifyButton.Click += (_, _) => IdentifySpeakers();
+        ToolTip.SetTip(identifyButton, "Identify separate speakers on this PC");
+        speakerOfferButton.Click += (_, _) =>
+        {
+            switch (speakerOfferAction)
+            {
+                case ModelStatus.Action.Install or ModelStatus.Action.Retry or ModelStatus.Action.Repair:
+                    state.InstallSpeakerModel();
+                    break;
+                case ModelStatus.Action.Cancel:
+                    state.CancelSpeakerModelInstall();
+                    break;
+            }
+        };
+        DockPanel.SetDock(speakerOfferButton, Dock.Right);
+        speakerOffer.Child = new DockPanel { Children = { speakerOfferButton, speakerOfferLine } };
+        speakerEditor.KeyDown += OnSpeakerEditorKey;
+        speakerEditor.GotFocus += (_, _) => speakerRename.EditorFocused();
+        speakerEditor.LostFocus += (_, _) => Dispatcher.UIThread.Post(OnSpeakerEditorLeft, DispatcherPriority.Background);
+        AutomationProperties.SetName(speakerEditor, "Speaker name");
         AutomationProperties.SetName(exportButton, "Export");
         ToolTip.SetTip(exportButton, "Export transcript or audio, or copy for an agent");
         // The whole title line takes the double-click, not only the glyphs of the title.
@@ -167,9 +204,11 @@ public sealed class RecordingDetailView : UserControl
         };
         naming.Children.Add(title);
         naming.Children.Add(titleEditor);
-        var titleRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        var titleRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
         titleRow.Children.Add(naming);
-        Grid.SetColumn(exportButton, 1);
+        Grid.SetColumn(identifyButton, 1);
+        titleRow.Children.Add(identifyButton);
+        Grid.SetColumn(exportButton, 2);
         titleRow.Children.Add(exportButton);
         var header = new StackPanel { Spacing = 4, Margin = new Thickness(44, 28, 44, 12) };
         header.Children.Add(titleRow);
@@ -180,6 +219,7 @@ public sealed class RecordingDetailView : UserControl
         DockPanel.SetDock(alert, Dock.Left);
         noteStrip.Child = new DockPanel { Children = { alert, note } };
         header.Children.Add(noteStrip);
+        header.Children.Add(speakerOffer);
         header.Children.Add(healthStrip);
 
         // The transcript, with its placeholder and the way back to the latest words over it.
@@ -269,6 +309,9 @@ public sealed class RecordingDetailView : UserControl
             scrub.Cancel();
             playWhenLoaded = false;
             rename.End();
+            speakerRename.End();
+            renamingSpeaker = null;
+            offeringSpeakerModel = false;
             follow = new TranscriptFollowState();
             renderedTranscript = null;
             highlighted = null;
@@ -452,7 +495,52 @@ public sealed class RecordingDetailView : UserControl
         exportButton.IsVisible = !live;
         exportTranscript.IsEnabled = state.Transcript(recording.Id).Count > 0;
         exportAudio.IsEnabled = audioPath is not null;
+        RenderIdentify(live);
         RenderHealth(live);
+    }
+
+    /// <summary>
+    /// "Identify Speakers" (upstream RecordingDetail): for a finished recording with words and
+    /// sound. While this recording is being identified it says so; while another one is, it
+    /// waits. Without the speaker model it offers the download instead.
+    /// </summary>
+    private void RenderIdentify(bool live)
+    {
+        if (recording is null) { return; }
+        Guid? identifying = state.IdentifyingSpeakersRecordingId;
+        identifyButton.IsVisible = !live && audioPath is not null && state.Transcript(recording.Id).Count > 0;
+        identifyButton.IsEnabled = identifying is null;
+        string identifyTitle = identifying == recording.Id ? "Identifying speakers…" : "Identify Speakers";
+        identifyButton.Content = identifyTitle;
+        AutomationProperties.SetName(identifyButton, identifyTitle);
+
+        ModelState model = state.SpeakerModelState;
+        speakerOffer.IsVisible = offeringSpeakerModel && identifyButton.IsVisible && !model.IsReady;
+        if (!speakerOffer.IsVisible) { return; }
+        ModelStatus status = ModelStatus.Speakers(model, state.SpeakerModelMegabytes);
+        speakerOfferAction = status.Actions.Count > 0 ? status.Actions[0] : null;
+        speakerOfferLine.Text = model is ModelState.NotInstalled
+            ? "Identifying speakers needs the speaker model. It is downloaded once and runs on this PC."
+            : status.ProgressLabel is { } progress ? status.Title + " " + progress : status.Title;
+        speakerOfferButton.IsVisible = speakerOfferAction is not null;
+        speakerOfferButton.Content = speakerOfferAction is { } action ? status.TitleFor(action) : null;
+        AutomationProperties.SetName(speakerOffer, status.Announcement);
+    }
+
+    private void IdentifySpeakers()
+    {
+        if (recording is not { } shown) { return; }
+        if (!state.SpeakerModelState.IsReady)
+        {
+            offeringSpeakerModel = true;
+            RenderHeader();
+            return;
+        }
+
+        offeringSpeakerModel = false;
+        // Pressed on a recording already labelled, it starts over.
+        _ = state.IdentifySpeakers(shown.Id, rerun: true);
+        RenderHeader();
     }
 
     /// <summary>
@@ -568,20 +656,26 @@ public sealed class RecordingDetailView : UserControl
         placeholder.IsVisible = false;
         scroller.IsVisible = true;
         jumpToLatest.IsVisible = following && !follow.FollowsLatest;
-        if (ReferenceEquals(utterances, renderedTranscript)) { return; }
+        string speakerKey = renamingSpeaker + "\n" + string.Join(
+            "\n",
+            current.SpeakerNames.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + "=" + pair.Value));
+        if (ReferenceEquals(utterances, renderedTranscript) && speakerKey == renderedSpeakers) { return; }
         renderedTranscript = utterances;
+        renderedSpeakers = speakerKey;
 
+        (speakerEditor.Parent as Panel)?.Children.Remove(speakerEditor);
         transcript.Children.Clear();
         rows.Clear();
         highlighted = null;
-        // Who speaks in an imported file is not something the app knows: no headings there.
-        bool speakers = !current.IsImported;
+        // Who speaks in an imported file is not something the app knows - unless its speakers
+        // were identified: then it has headings too (upstream showsSpeakers).
+        bool speakers = !current.IsImported || utterances.Any(utterance => utterance.SpeakerId is not null);
         foreach (TranscriptSection section in TranscriptSection.Make(utterances))
         {
-            if (speakers) { transcript.Children.Add(SpeakerHeading(section.Channel)); }
+            if (speakers) { transcript.Children.Add(SpeakerHeading(section, current.SpeakerNames, live)); }
             foreach (MeetingUtterance utterance in section.Utterances)
             {
-                Border row = Paragraph(utterance, speakers);
+                Border row = Paragraph(utterance, speakers, current.SpeakerNames);
                 rows[utterance.Id] = row;
                 transcript.Children.Add(row);
             }
@@ -594,8 +688,13 @@ public sealed class RecordingDetailView : UserControl
         }
     }
 
-    private static Control SpeakerHeading(MeetingChannel channel)
+    /// <summary>
+    /// Who speaks in this section. A diarized speaker's name is a button: a click, or its context
+    /// menu, opens it for renaming in place.
+    /// </summary>
+    private Control SpeakerHeading(TranscriptSection section, IReadOnlyDictionary<string, string> names, bool live)
     {
+        MeetingChannel channel = section.Channel;
         var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(8, 16, 8, 4) };
         var mark = new Border
         {
@@ -607,16 +706,39 @@ public sealed class RecordingDetailView : UserControl
         if (channel == MeetingChannel.Microphone) { mark.Background = StatusBrushes.Processing; }
         else { ThemeTokens.Bind(mark, Border.BackgroundProperty, ThemeTokens.Label3); }
         heading.Children.Add(mark);
-        heading.Children.Add(new TextBlock
+        string name = MeetingTranscriptFormatter.SpeakerDisplayName(section.Utterances[0], null, names);
+        var label = new TextBlock { Classes = { "small" }, Text = name, FontWeight = FontWeight.Medium };
+        if (section.SpeakerId is not { } speakerId || live)
         {
-            Classes = { "small" },
-            Text = MeetingTranscriptFormatter.Name(channel),
-            FontWeight = FontWeight.Medium,
-        });
+            heading.Children.Add(label);
+            return heading;
+        }
+
+        if (renamingSpeaker == speakerId)
+        {
+            heading.Children.Add(speakerEditor);
+            return heading;
+        }
+
+        var nameButton = new Button
+        {
+            Classes = { "quiet" },
+            Content = label,
+            Padding = new Thickness(4, 0),
+            MinHeight = 20,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        ToolTip.SetTip(nameButton, "Rename speaker");
+        AutomationProperties.SetName(nameButton, "Rename " + name);
+        nameButton.Click += (_, _) => BeginSpeakerRename(speakerId);
+        var renameItem = new MenuItem { Header = "Rename Speaker…" };
+        renameItem.Click += (_, _) => BeginSpeakerRename(speakerId);
+        nameButton.ContextMenu = new ContextMenu { ItemsSource = new[] { renameItem } };
+        heading.Children.Add(nameButton);
         return heading;
     }
 
-    private Border Paragraph(MeetingUtterance utterance, bool speakers)
+    private Border Paragraph(MeetingUtterance utterance, bool speakers, IReadOnlyDictionary<string, string> names)
     {
         var stamp = new Button
         {
@@ -644,7 +766,7 @@ public sealed class RecordingDetailView : UserControl
             }
             : Words(utterance.Text);
         string said = utterance.IsFailed ? "Couldn't transcribe this part" : utterance.Text;
-        AutomationProperties.SetName(text, speakers ? MeetingTranscriptFormatter.Name(utterance.Channel) + ": " + said : said);
+        AutomationProperties.SetName(text, speakers ? MeetingTranscriptFormatter.SpeakerDisplayName(utterance, null, names) + ": " + said : said);
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("56,*") };
         grid.Children.Add(stamp);
@@ -834,5 +956,71 @@ public sealed class RecordingDetailView : UserControl
         if (recording is null) { return; }
         state.RenameRecording(recording.Id, titleEditor.Text);
         RenderHeader();
+    }
+
+    // MARK: - Naming speakers
+
+    /// <summary>Open a diarized speaker's name for editing, in its heading.</summary>
+    private void BeginSpeakerRename(string speakerId)
+    {
+        if (recording is null || IsLive || !speakerRename.Begin()) { return; }
+        renamingSpeaker = speakerId;
+        speakerEditor.Text = recording.SpeakerNames.GetValueOrDefault(speakerId) ?? string.Empty;
+        speakerEditor.Watermark = speakerId;
+        RenderTranscript();
+        // As the title: the caret moves once the editor is laid out and the click has let go.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!speakerRename.IsOpen) { return; }
+            speakerEditor.Focus();
+            speakerEditor.SelectAll();
+        }, DispatcherPriority.Background);
+    }
+
+    private void OnSpeakerEditorKey(object? sender, KeyEventArgs args)
+    {
+        if (args.Key == Key.Enter)
+        {
+            if (speakerRename.End()) { SaveSpeaker(); }
+            args.Handled = true;
+        }
+        else if (args.Key == Key.Escape)
+        {
+            if (speakerRename.End())
+            {
+                renamingSpeaker = null;
+                RenderTranscript();
+                Focus();
+            }
+
+            args.Handled = true;
+        }
+    }
+
+    /// <summary>As the title's: the caret gone elsewhere in this window commits.</summary>
+    private void OnSpeakerEditorLeft()
+    {
+        if (speakerEditor.IsFocused) { return; }
+        IInputElement? now = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        bool elsewhereInWindow = now is Visual visual
+            && visual.GetVisualRoot() == this.GetVisualRoot()
+            && !speakerEditor.IsVisualAncestorOf(visual);
+        if (speakerRename.FocusLeft(elsewhereInWindow)) { SaveSpeaker(); }
+    }
+
+    private void SaveSpeaker()
+    {
+        string? speakerId = renamingSpeaker;
+        renamingSpeaker = null;
+        if (recording is { } current && speakerId is not null)
+        {
+            state.RenameSpeaker(current.Id, speakerId, speakerEditor.Text);
+            // The names as stored now, before the state's change arrives.
+            if (state.Recordings.FirstOrDefault(listed => listed.Id == current.Id) is { } renamed) { recording = renamed; }
+        }
+
+        bool hadCaret = speakerEditor.IsFocused;
+        RenderTranscript();
+        if (hadCaret) { Focus(); }
     }
 }

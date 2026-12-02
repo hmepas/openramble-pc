@@ -47,7 +47,10 @@ public sealed class AppStateSpeakersTests : IDisposable
     }
 
     /// <summary>A meeting: the microphone at 0-1 s, the other side at 1-3 s and 4.5-6 s.</summary>
-    private async Task<Guid> RecordMeeting(AppState state)
+    /// <param name="compacts">
+    /// <c>false</c>: the compression fails and the two-channel WAV stays, readable by a later run.
+    /// </param>
+    private async Task<Guid> RecordMeeting(AppState state, bool compacts = true)
     {
         await state.StartRecording(includeSystemAudio: true);
         Guid id = state.LiveRecordingId!.Value;
@@ -57,6 +60,14 @@ public sealed class AppStateSpeakersTests : IDisposable
         harness.MeetingCapture.OnSegment!(new MeetingSegmentRef(MeetingChannel.System, 72_000, 24_000));
         await WaitFor("three pieces", () => harness.ImportEngine.DecodedSamples.Count == 3);
         await state.StopRecording();
+        if (!compacts)
+        {
+            await WaitFor(
+                "the labels",
+                () => state.Transcript(id).Any(utterance => utterance.SpeakerId is not null) && state.IdentifyingSpeakersRecordingId is null);
+            return id;
+        }
+
         await WaitFor(
             "the compact archive",
             () => Path.GetFileName(state.RecordingAudioPath(id)) == MeetingStore.CompressedAudioFileName);
@@ -141,5 +152,57 @@ public sealed class AppStateSpeakersTests : IDisposable
         state.IdentifiesSpeakers = false;
         await WaitFor("the cancelled download", () => state.SpeakerModelState is not ModelState.Downloading);
         Assert.False(harness.Settings.Read().IdentifiesSpeakers);
+    }
+
+    [Fact]
+    public async Task IdentifyingAgainClearsTheOldLabelsFirstOnlyWhenAskedTo()
+    {
+        // The state takes the diarizer once: the turns it answers with change underneath it.
+        IReadOnlyList<SpeakerTurn> turns = [new(1, 3.5, 0), new(3.5, 6, 1)];
+        harness.DiarizeSpeakers = (_, _) => Task.FromResult(turns);
+        harness.RecordingCompressor = new FakeCompressor(succeeds: false);
+        AppState state = await ReadyState();
+        Guid id = await RecordMeeting(state, compacts: false);
+        state.RenameSpeaker(id, "Speaker 1", "Anna");
+
+        // One speaker now, and only over the first paragraph of the other side.
+        turns = [new(1, 3, 0)];
+        Assert.False(await state.IdentifySpeakers(id));
+        Assert.Equal(
+            ["Speaker 1", "Speaker 2"],
+            state.Transcript(id).Where(utterance => utterance.Channel == MeetingChannel.System).Select(utterance => utterance.SpeakerId));
+
+        Assert.True(await state.IdentifySpeakers(id, rerun: true), state.LastNotice?.Message);
+
+        MeetingTranscript onDisk = new MeetingStore(harness.Paths.Recordings()).Transcript(id)!;
+        Assert.Equal(
+            ["Speaker 1", null],
+            onDisk.Utterances.Where(utterance => utterance.Channel == MeetingChannel.System).Select(utterance => utterance.SpeakerId));
+        Assert.All(
+            onDisk.Utterances.Where(utterance => utterance.Channel == MeetingChannel.Microphone),
+            utterance => Assert.Null(utterance.SpeakerId));
+        Assert.Equal(onDisk.Utterances, state.Transcript(id));
+        Assert.Equal("Anna", state.Recordings.Single().SpeakerNames["Speaker 1"]);
+        Assert.Null(state.IdentifyingSpeakersRecordingId);
+    }
+
+    [Fact]
+    public async Task RenamingASpeakerNamesItInTheRecordingAndABlankNameUndoesIt()
+    {
+        DiarizeIntoTwo();
+        AppState state = await ReadyState();
+        Guid id = await RecordMeeting(state);
+
+        state.RenameSpeaker(id, "Speaker 2", "  Boris  ");
+
+        Assert.Equal(new Dictionary<string, string> { ["Speaker 2"] = "Boris" }, state.Recordings.Single().SpeakerNames);
+        Assert.Equal("Boris", new MeetingStore(harness.Paths.Recordings()).Metadata(id)!.SpeakerNames["Speaker 2"]);
+        state.CopyTranscript(id);
+        Assert.Contains("Boris · 00:00:04", Assert.Single(harness.Clipboard.Copied), StringComparison.Ordinal);
+
+        state.RenameSpeaker(id, "Speaker 2", "   ");
+
+        Assert.Empty(state.Recordings.Single().SpeakerNames);
+        Assert.Empty(new MeetingStore(harness.Paths.Recordings()).Metadata(id)!.SpeakerNames);
     }
 }

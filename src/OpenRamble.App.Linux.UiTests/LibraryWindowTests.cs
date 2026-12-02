@@ -7,6 +7,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using DictationCore;
+using DictationCore.Audio;
+using LocalASR;
 using OpenRamble.AppCore;
 using OpenRamble.AppCore.Tests;
 
@@ -466,5 +468,174 @@ public sealed class LibraryWindowTests : IDisposable
         Assert.Equal([Name(first)], SelectedNames());
         Assert.Equal(header, FirstHeaderY(), 0.5);
         Assert.Equal(default, Offset);
+    }
+
+    // MARK: - Speakers
+
+    /// <summary>
+    /// An imported interview with its words, a real two-channel WAV (the microphone's channel
+    /// carries the file) and, when asked, diarized labels and names.
+    /// </summary>
+    private Guid SeedInterview(bool labelled, Dictionary<string, string>? names = null)
+    {
+        var store = new MeetingStore(harness.Paths.Recordings(), harness.RecordingTrasher);
+        MeetingRecordingMetadata recording = MeetingRecordingMetadata.Create(
+            startedAt: DateTimeOffset.Now.AddMinutes(-5),
+            duration: 4,
+            title: "Interview",
+            systemAudio: new SystemAudioSummary(wasRequested: false),
+            endReason: MeetingEndReason.StoppedByUser,
+            transcriptionState: MeetingTranscriptionState.Complete,
+            importLanguage: RecordingImportLanguage.Automatic);
+        foreach ((string speaker, string name) in names ?? []) { recording.SpeakerNames[speaker] = name; }
+        store.Write(recording);
+        var writer = new MeetingWriter(store.Directory(recording.Id));
+        writer.Open();
+        writer.Append(new float[64_000], new float[64_000]);
+        writer.Finish();
+        store.Write(
+            new MeetingTranscript(
+            [
+                new MeetingUtterance(MeetingChannel.Microphone, 0, 2, "How did it start?") { SpeakerId = labelled ? "Speaker 1" : null },
+                new MeetingUtterance(MeetingChannel.Microphone, 2, 4, "With a garage.") { SpeakerId = labelled ? "Speaker 2" : null },
+            ]),
+            recording.Id);
+        return recording.Id;
+    }
+
+    /// <summary>The section headings' names, in order.</summary>
+    private static List<string?> Headings(RecordingDetailView detail) =>
+        [.. detail.GetVisualDescendants().OfType<TextBlock>()
+            .Where(text => text.Classes.Contains("small") && !text.Classes.Contains("tnum") && text.IsEffectivelyVisible)
+            .Select(text => text.Text)];
+
+    private static Button ButtonNamed(RecordingDetailView detail, string name) =>
+        detail.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetName(button) == name && button.IsEffectivelyVisible);
+
+    private static Button IdentifyButton(RecordingDetailView detail) =>
+        detail.GetVisualDescendants().OfType<Button>()
+            .First(button => AutomationProperties.GetName(button) is "Identify Speakers" or "Identifying speakers…");
+
+    private static TextBox SpeakerEditorOf(RecordingDetailView detail) =>
+        detail.GetVisualDescendants().OfType<TextBox>().First(box => AutomationProperties.GetName(box) == "Speaker name");
+
+    [AvaloniaFact]
+    public void AnIdentifiedImportShowsItsSpeakersByName()
+    {
+        SeedInterview(labelled: true, names: new Dictionary<string, string> { ["Speaker 1"] = "Anna" });
+        AppState state = harness.MakeState();
+        Open(state);
+
+        RecordingDetailView detail = OpenRecording("Interview");
+
+        Assert.Equal(["Anna", "Speaker 2"], Headings(detail));
+        Assert.Contains(
+            detail.GetVisualDescendants().OfType<SelectableTextBlock>(),
+            text => AutomationProperties.GetName(text) == "Anna: How did it start?");
+        Assert.DoesNotContain("You", Headings(detail));
+    }
+
+    [AvaloniaFact]
+    public void AnUnidentifiedImportHasNoSpeakerHeadings()
+    {
+        SeedInterview(labelled: false);
+        AppState state = harness.MakeState();
+        Open(state);
+
+        RecordingDetailView detail = OpenRecording("Interview");
+
+        Assert.Empty(Headings(detail));
+    }
+
+    [AvaloniaFact]
+    public void ClickingASpeakerRenamesItWithReturnAndEscapeCancels()
+    {
+        Guid id = SeedInterview(labelled: true);
+        AppState state = harness.MakeState();
+        Open(state);
+        RecordingDetailView detail = OpenRecording("Interview");
+
+        Click(ButtonNamed(detail, "Rename Speaker 2"));
+        TextBox editor = SpeakerEditorOf(detail);
+        Assert.True(editor.IsFocused);
+        Assert.Equal("Speaker 2", editor.Watermark);
+        Type("Boris");
+        Press(Key.Enter, PhysicalKey.Enter);
+
+        Assert.Equal("Boris", state.Recordings.First(stored => stored.Id == id).SpeakerNames["Speaker 2"]);
+        Assert.Equal(["Speaker 1", "Boris"], Headings(detail));
+        Assert.Null(editor.GetVisualRoot());
+
+        // The context menu opens the same editor, with the name given so far.
+        MenuItem rename = ButtonNamed(detail, "Rename Boris").ContextMenu!.ItemsSource!.OfType<MenuItem>().Single();
+        rename.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Ui.Settle();
+        Assert.True(editor.IsFocused);
+        Assert.Equal("Boris", editor.Text);
+        Type("Never saved");
+        Press(Key.Escape, PhysicalKey.Escape);
+
+        Assert.Equal("Boris", state.Recordings.First(stored => stored.Id == id).SpeakerNames["Speaker 2"]);
+        Assert.Equal(["Speaker 1", "Boris"], Headings(detail));
+
+        // A blank name gives the speaker its number back.
+        Click(ButtonNamed(detail, "Rename Boris"));
+        editor.SelectAll();
+        Press(Key.Back, PhysicalKey.Backspace);
+        Press(Key.Enter, PhysicalKey.Enter);
+        Assert.Empty(state.Recordings.First(stored => stored.Id == id).SpeakerNames);
+        Assert.Equal(["Speaker 1", "Speaker 2"], Headings(detail));
+    }
+
+    [AvaloniaFact]
+    public async Task IdentifySpeakersWaitsWhileItRunsAndLabelsTheTranscript()
+    {
+        Guid id = SeedInterview(labelled: false);
+        var release = new TaskCompletionSource<IReadOnlyList<SpeakerTurn>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.DiarizeSpeakers = (_, _) => release.Task;
+        // The WAV stays: a finished import's would otherwise be swapped for the (fake) archive.
+        harness.RecordingCompressor = new FakeCompressor(succeeds: false);
+        harness.InstallModelMarker();
+        harness.InstallSpeakerModelMarker();
+        AppState state = harness.MakeState();
+        await state.RefreshModelState();
+        Open(state);
+        RecordingDetailView detail = OpenRecording("Interview");
+        Button identify = IdentifyButton(detail);
+        Assert.True(identify.IsEffectivelyVisible);
+        Assert.True(identify.IsEnabled);
+
+        identify.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Ui.WaitFor("the run", () => state.IdentifyingSpeakersRecordingId == id && Equals(identify.Content, "Identifying speakers…"));
+        Assert.False(identify.IsEnabled);
+
+        release.SetResult([new SpeakerTurn(0, 2, 0), new SpeakerTurn(2, 4, 1)]);
+        await Ui.WaitFor("the labels", () => Headings(detail).Count == 2 && identify.IsEnabled);
+        Assert.Equal(["Speaker 1", "Speaker 2"], Headings(detail));
+        Assert.Equal("Identify Speakers", identify.Content);
+    }
+
+    [AvaloniaFact]
+    public async Task IdentifySpeakersWithoutTheModelOffersItsDownload()
+    {
+        SeedInterview(labelled: false);
+        harness.InstallModelMarker();
+        AppState state = harness.MakeState();
+        await state.RefreshModelState();
+        Open(state);
+        RecordingDetailView detail = OpenRecording("Interview");
+        Assert.DoesNotContain(
+            detail.GetVisualDescendants().OfType<Border>(),
+            border => AutomationProperties.GetName(border) == "Speaker model" && border.IsEffectivelyVisible);
+
+        IdentifyButton(detail).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Ui.Settle();
+
+        Border shown = detail.GetVisualDescendants().OfType<Border>().Single(border => AutomationProperties.GetName(border) == "Speaker model");
+        Assert.True(shown.IsEffectivelyVisible);
+        Assert.Contains(
+            shown.GetVisualDescendants().OfType<Button>(),
+            button => (button.Content as string)?.StartsWith("Download Model — ", StringComparison.Ordinal) == true);
+        Assert.Null(state.IdentifyingSpeakersRecordingId);
     }
 }

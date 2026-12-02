@@ -251,4 +251,26 @@ public class ModelStatusTests
             "You can keep working — the download won't be interrupted.",
             ModelStatus.Make(downloading, ModelStatus.Place.Settings).Detail);
     }
+
+    [Fact]
+    public void TheSpeakerModelCardDownloadsCancelsAndRetriesUnderItsOwnName()
+    {
+        ModelStatus missing = ModelStatus.Speakers(new ModelState.NotInstalled(), 33);
+        Assert.Equal([ModelStatus.Action.Install], missing.Actions);
+        Assert.Equal("Download Model — 33 MB", missing.TitleFor(ModelStatus.Action.Install));
+        Assert.DoesNotContain("only download", missing.HintFor(ModelStatus.Action.Install), StringComparison.Ordinal);
+
+        ModelStatus downloading = ModelStatus.Speakers(new ModelState.Downloading(12_000_000, 33_000_000), 33);
+        Assert.Equal("Downloading speaker model…", downloading.Title);
+        Assert.Equal("12 of 33 MB", downloading.ProgressLabel);
+        Assert.Equal([ModelStatus.Action.Cancel], downloading.Actions);
+
+        ModelStatus failed = ModelStatus.Speakers(new ModelState.Failed(new ModelStoreError.Cancelled()), 33);
+        Assert.Equal([ModelStatus.Action.Retry], failed.Actions);
+        Assert.Equal(ModelStatus.Tone.Failure, failed.ToneValue);
+
+        ModelStatus ready = ModelStatus.Speakers(Ready, 33);
+        Assert.Empty(ready.Actions);
+        Assert.Equal(ModelStatus.Tone.Success, ready.ToneValue);
+    }
 }

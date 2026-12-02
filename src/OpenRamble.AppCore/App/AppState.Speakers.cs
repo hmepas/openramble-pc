@@ -225,10 +225,12 @@ public sealed partial class AppState
     /// <summary>
     /// Diarize one finished recording and label its utterances (upstream <c>diarizeRecording</c>).
     /// Off the caller's thread; it waits for another recording's run, and pauses while someone
-    /// dictates. A recording already labelled is left alone.
+    /// dictates. A recording already labelled is left alone, unless <paramref name="rerun"/>:
+    /// then its labels are cleared first and it is diarized afresh (the person pressed
+    /// "Identify Speakers" again). Names given to speakers are kept, as upstream does.
     /// </summary>
     /// <returns>Whether labels were written.</returns>
-    public async Task<bool> IdentifySpeakers(Guid id)
+    public async Task<bool> IdentifySpeakers(Guid id, bool rerun = false)
     {
         if (meetingStore is not { } store || !SpeakerModelState.IsReady) { return false; }
 
@@ -242,7 +244,7 @@ public sealed partial class AppState
         {
             if (store.Metadata(id) is not { } recording
                 || store.Transcript(id) is not { Utterances.Count: > 0 } transcript
-                || transcript.Utterances.Any(utterance => utterance.SpeakerId is not null))
+                || (!rerun && transcript.Utterances.Any(utterance => utterance.SpeakerId is not null)))
             {
                 return false;
             }
@@ -255,7 +257,11 @@ public sealed partial class AppState
 
             // The transcript as it is now, in case anything was written meanwhile.
             MeetingTranscript latest = store.Transcript(id) ?? transcript;
-            IReadOnlyList<MeetingUtterance> labelled = SpeakerAttribution.AssignSpeakers(latest.Utterances, turns, channels);
+            // A rerun starts from no labels: a paragraph the new turns do not cover is nobody's.
+            IReadOnlyList<MeetingUtterance> unlabelled = rerun
+                ? [.. latest.Utterances.Select(utterance => utterance with { SpeakerId = null })]
+                : latest.Utterances;
+            IReadOnlyList<MeetingUtterance> labelled = SpeakerAttribution.AssignSpeakers(unlabelled, turns, channels);
             // The store refuses a recording trashed meanwhile.
             store.Write(latest with { Utterances = [.. labelled] }, id);
             lock (gate) { loadedTranscripts[id] = labelled; }
@@ -283,6 +289,29 @@ public sealed partial class AppState
             lock (gate) { speakerCancellation = null; }
             IdentifyingSpeakersRecordingId = null;
             speakerTurn.Release();
+        }
+    }
+
+    /// <summary>
+    /// Give a diarized speaker a name in one recording (upstream <c>renameSpeaker</c>, without
+    /// Voiceprints); a blank name gives the speaker back its number.
+    /// </summary>
+    public void RenameSpeaker(Guid recordingId, string speakerId, string? name)
+    {
+        if (meetingStore is null) { return; }
+        string trimmed = name?.Trim() ?? string.Empty;
+        try
+        {
+            meetingStore.Update(recordingId, metadata =>
+            {
+                if (trimmed.Length == 0) { metadata.SpeakerNames.Remove(speakerId); }
+                else { metadata.SpeakerNames[speakerId] = trimmed; }
+            });
+            ReloadRecordings();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Notify(new DictationNotice(DictationNoticeKind.Failure, "Couldn't rename the speaker.", wordsDidNotLand: false));
         }
     }
 

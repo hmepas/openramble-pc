@@ -299,6 +299,22 @@
               <local:SetupRow x:Name="UpgradeRow" IsVisible="False" />
             </local:BlockSection>
 
+            <!-- Upstream keeps this on its Setup page too: an optional model of its own. -->
+            <local:BlockSection Header="Speaker identification"
+                                Footer="Separates the speakers in meetings and imported audio files completely on this PC. In a meeting your microphone stays “You”; the other side is split into Speaker 1, Speaker 2 and so on, which you can rename in the Library.">
+              <local:BlockRow Title="Identify speakers in meetings"
+                              Detail="Once a meeting's or an imported file's transcript is done. Turning this on downloads the speaker model.">
+                <StackPanel Classes="control">
+                  <Button Classes="quiet revert" x:Name="RevertSpeakers" Click="OnRevertSpeakers" />
+                  <ToggleSwitch x:Name="SpeakersToggle"
+                                automation:AutomationProperties.Name="Identify speakers in meetings"
+                                automation:AutomationProperties.HelpText="Labels who said what once a meeting's or an imported file's transcript is done" />
+                </StackPanel>
+              </local:BlockRow>
+              <Border Classes="hairline" />
+              <local:SetupRow x:Name="SpeakerModelRow" />
+            </local:BlockSection>
+
             <local:BlockSection Header="Permissions"
                                 Footer="Finished text is pasted through the clipboard; its previous contents are restored shortly afterward.">
               <local:SetupRow x:Name="MicrophoneRow" />

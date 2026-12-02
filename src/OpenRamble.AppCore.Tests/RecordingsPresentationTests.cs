@@ -51,6 +51,17 @@ public class RecordingsPresentationTests
     }
 
     [Fact]
+    public void ADiarizedSpeakerChangeStartsASectionOnTheSameChannel()
+    {
+        var anna = new MeetingUtterance(MeetingChannel.System, 0, 2, "Hi") { SpeakerId = "Speaker 1" };
+        var annaAgain = new MeetingUtterance(MeetingChannel.System, 2, 3, "Again") { SpeakerId = "Speaker 1" };
+        var boris = new MeetingUtterance(MeetingChannel.System, 3, 4, "Hello") { SpeakerId = "Speaker 2" };
+        var sections = TranscriptSection.Make([boris, annaAgain, anna]);
+        Assert.Equal(["Speaker 1", "Speaker 2"], sections.Select(section => section.SpeakerId));
+        Assert.Equal([anna, annaAgain], sections[0].Utterances);
+    }
+
+    [Fact]
     public void FollowingYieldsToReadingAndResumesOnlyAtTheBottom()
     {
         var state = new TranscriptFollowState();

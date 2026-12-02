@@ -21,4 +21,9 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The UI tests drive the same harness, with its internal fakes. -->
+    <InternalsVisibleTo Include="OpenRamble.App.Linux.UiTests" />
+  </ItemGroup>
+
 </Project>

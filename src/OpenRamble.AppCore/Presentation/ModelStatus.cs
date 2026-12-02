@@ -88,7 +88,12 @@ public sealed record ModelStatus
     public string HintFor(Action action) =>
         action == Action.Retry && RetriesLoadOnly
             ? "Tries starting the speech engine again with the installed model. Nothing is downloaded."
+            : action == Action.Install && InstallHint is { } hint
+            ? hint
             : HintOf(action, DownloadMegabytes);
+
+    /// <summary>The install button's hint when it is not the recognition model's download.</summary>
+    private string? InstallHint { get; init; }
 
     /// <summary>
     /// The failure was the engine's runtime, not the files: "Try Again" reloads the model already
@@ -335,6 +340,73 @@ public sealed record ModelStatus
             },
         };
         return status with { DownloadMegabytes = downloadMegabytes };
+    }
+
+    /// <summary>
+    /// The optional speaker model's card (upstream <c>ModelStatus.diarization</c>). No delete:
+    /// this port does not offer removing it yet.
+    /// </summary>
+    public static ModelStatus Speakers(ModelState state, int downloadMegabytes)
+    {
+        ModelStatus status = state switch
+        {
+            ModelState.Downloading downloading => new ModelStatus
+            {
+                Title = "Downloading speaker model…",
+                Detail = "Dictation keeps working while it downloads.",
+                Progress = state.Progress,
+                ProgressLabel = $"{Megabytes(downloading.ReceivedBytes)} of {Megabytes(downloading.TotalBytes)} MB",
+                Actions = [Action.Cancel],
+                ToneValue = Tone.Neutral,
+                Announcement = "Downloading speaker model",
+            },
+            ModelState.Verifying => new ModelStatus
+            {
+                Title = "Checking speaker model…",
+                Progress = state.Progress,
+                Actions = [],
+                ToneValue = Tone.Neutral,
+                Announcement = "Checking speaker model",
+            },
+            ModelState.Ready => new ModelStatus
+            {
+                Title = "Speaker identification is ready",
+                Detail = "Identifies separate speakers in meetings and imported files completely offline.",
+                Actions = [],
+                ToneValue = Tone.Success,
+                Announcement = "Speaker identification is ready",
+            },
+            ModelState.Failed => new ModelStatus
+            {
+                Title = "Speaker model didn't download",
+                Detail = "Dictation and recording are not affected.",
+                Actions = [Action.Retry],
+                ToneValue = Tone.Failure,
+                Announcement = "Speaker model didn't download",
+            },
+            ModelState.RepairRequired => new ModelStatus
+            {
+                Title = "Speaker model needs a repair",
+                Detail = "Dictation and recording are not affected.",
+                Actions = [Action.Repair],
+                ToneValue = Tone.Failure,
+                Announcement = "Speaker model needs a repair",
+            },
+            _ => new ModelStatus
+            {
+                Title = "Speaker model",
+                Detail = "Optional. Splits multi-person meetings and audio files into individual speakers on this PC.",
+                Actions = [Action.Install],
+                ToneValue = Tone.Neutral,
+                Announcement = "Speaker model",
+            },
+        };
+        int megabytes = Math.Max(1, downloadMegabytes);
+        return status with
+        {
+            DownloadMegabytes = megabytes,
+            InstallHint = $"Downloads about {megabytes} MB, once. Speakers are then identified on this PC.",
+        };
     }
 
     /// <summary>

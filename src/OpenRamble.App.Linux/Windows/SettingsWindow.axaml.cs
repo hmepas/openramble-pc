@@ -114,6 +114,7 @@ public sealed partial class SettingsWindow : Window, IDictationSink
         HotkeyCap.PointerPressed += (_, _) => HotkeyPicker.IsDropDownOpen = true;
         ModelRow.ActionClick += (_, _) => { if (modelAction is { } action) { Perform(action); } };
         UpgradeRow.ActionClick += (_, _) => { if (upgradeAction is { } action) { Perform(action); } };
+        SpeakerModelRow.ActionClick += (_, _) => { if (speakerModelAction is { } action) { PerformSpeakerModel(action); } };
         MicrophoneRow.ActionClick += OnPermissionAction;
 
         HotkeyPicker.SelectionChanged += (_, _) => Pick(HotkeyPicker, DictationHotkeyInfo.AllCases, hotkey => state.Hotkey = hotkey);
@@ -134,6 +135,7 @@ public sealed partial class SettingsWindow : Window, IDictationSink
         Toggle(SilenceToggle, on => state.StopsOnSilence = on);
         Toggle(LearnToggle, on => state.LearnFromEdits = on);
         Toggle(LoggingToggle, on => state.DetailedLogging = on);
+        Toggle(SpeakersToggle, on => state.IdentifiesSpeakers = on);
 
         state.PropertyChanged += OnStateChanged;
         Activated += (_, _) =>
@@ -217,6 +219,7 @@ public sealed partial class SettingsWindow : Window, IDictationSink
             RenderGeneral();
             RenderPermission();
             RenderModel();
+            RenderSpeakers();
             RenderHistory();
             RenderDictionary();
             RenderAbout();
@@ -493,6 +496,35 @@ public sealed partial class SettingsWindow : Window, IDictationSink
             ? RenderRow(ModelStatus.Upgrade(upgrade, state.RemainingDownloadMegabytes), UpgradeRow)
             : null;
     }
+
+    // MARK: - Speakers
+
+    private ModelStatus.Action? speakerModelAction;
+
+    private void RenderSpeakers()
+    {
+        SpeakersToggle.IsChecked = state.IdentifiesSpeakers;
+        Changed(RevertSpeakers, state.IdentifiesSpeakers != SettingsDefaults.IdentifiesSpeakers);
+        speakerModelAction = RenderRow(ModelStatus.Speakers(state.SpeakerModelState, state.SpeakerModelMegabytes), SpeakerModelRow);
+    }
+
+    private void PerformSpeakerModel(ModelStatus.Action action)
+    {
+        switch (action)
+        {
+            case ModelStatus.Action.Install:
+            case ModelStatus.Action.Retry:
+            case ModelStatus.Action.Repair:
+                state.InstallSpeakerModel();
+                break;
+
+            case ModelStatus.Action.Cancel:
+                state.CancelSpeakerModelInstall();
+                break;
+        }
+    }
+
+    private void OnRevertSpeakers(object? sender, RoutedEventArgs args) => state.IdentifiesSpeakers = SettingsDefaults.IdentifiesSpeakers;
 
     /// <summary>
     /// A model card as one setup row. Every status carries at most one action; the step

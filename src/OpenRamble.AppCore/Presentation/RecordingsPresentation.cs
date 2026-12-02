@@ -23,7 +23,7 @@ public sealed record RecordingDayGroup(DateOnly Day, IReadOnlyList<ILibraryRecor
     public string Title(DateOnly today) => new LibraryDay(Day, []).Title(today);
 }
 
-/// <summary>Consecutive paragraphs from one audio source. Paragraph identity and timing stay intact.</summary>
+/// <summary>Consecutive paragraphs from one audio source or diarized speaker. Paragraph identity and timing stay intact.</summary>
 public sealed class TranscriptSection
 {
     private readonly List<MeetingUtterance> utterances;
@@ -39,12 +39,14 @@ public sealed class TranscriptSection
 
     public MeetingChannel Channel => utterances[0].Channel;
 
+    public string? SpeakerId => utterances[0].SpeakerId;
+
     public static IReadOnlyList<TranscriptSection> Make(IEnumerable<MeetingUtterance> utterances)
     {
         var sections = new List<TranscriptSection>();
         foreach (MeetingUtterance utterance in utterances.OrderBy(u => u.Start))
         {
-            if (sections.Count > 0 && sections[^1].Channel == utterance.Channel)
+            if (sections.Count > 0 && sections[^1].Channel == utterance.Channel && sections[^1].SpeakerId == utterance.SpeakerId)
             {
                 sections[^1].utterances.Add(utterance);
             }

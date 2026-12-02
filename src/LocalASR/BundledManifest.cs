@@ -29,6 +29,26 @@ public sealed partial record ModelManifest
     public static ModelManifest BundledUltra() => DecodeResource("LocalASR.Resources.ultra-model-manifest.json");
 
     /// <summary>
+    /// The speaker segmentation half of diarization (<see cref="SpeakerDiarizer"/>):
+    /// pyannote segmentation 3.0 as sherpa-onnx exports it, about 6 MB. Upstream's Core ML
+    /// bundle carries the same network.
+    /// </summary>
+    /// <remarks>
+    /// Two manifests, not one, because the two files live in two Hugging Face repositories and a
+    /// manifest names exactly one repository and revision. Each installs through its own
+    /// <see cref="ModelStore"/>.
+    /// </remarks>
+    public static ModelManifest BundledDiarizationSegmentation() =>
+        DecodeResource("LocalASR.Resources.diarization-segmentation-manifest.json");
+
+    /// <summary>
+    /// The speaker embedding half of diarization: WeSpeaker ResNet34-LM trained on VoxCeleb,
+    /// about 26 MB - the embedding family upstream's Core ML bundle uses (<c>wespeaker_v2</c>).
+    /// </summary>
+    public static ModelManifest BundledSpeakerEmbedding() =>
+        DecodeResource("LocalASR.Resources.speaker-embedding-manifest.json");
+
+    /// <summary>
     /// Manifest of the acoustic term hinter (Parakeet CTC 110M).
     ///
     /// A separate file, not a section of the main one: the model has its own repository and

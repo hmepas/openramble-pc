@@ -61,7 +61,16 @@ public class SpeakerDiarizerTests
     /// under one label and the two voices under different ones.
     /// </summary>
     [DiarizationModelFact]
-    public async Task TwoAlternatingVoicesBecomeTwoSpeakers()
+    public Task TwoAlternatingVoicesBecomeTwoSpeakers() => TwoAlternatingVoices(speakerCount: 2);
+
+    /// <summary>
+    /// The same without being told how many: the default threshold alone must find two. sherpa-onnx's
+    /// own default (0.5) found three here, which is what moved <see cref="SpeakerDiarizer.DefaultThreshold"/>.
+    /// </summary>
+    [DiarizationModelFact]
+    public Task TwoAlternatingVoicesBecomeTwoSpeakersAtTheDefaultThreshold() => TwoAlternatingVoices(speakerCount: null);
+
+    private static async Task TwoAlternatingVoices(int? speakerCount)
     {
         var reader = new AudioFileReader();
         float[] voice = reader.Samples(DiarizationModelFactAttribute.Voice!);
@@ -76,7 +85,7 @@ public class SpeakerDiarizerTests
         }
 
         using var diarizer = new SpeakerDiarizer(DiarizationModelFactAttribute.Segmentation!, DiarizationModelFactAttribute.Embedding!);
-        IReadOnlyList<SpeakerTurn> turns = await diarizer.Diarize([.. audio], speakerCount: 2);
+        IReadOnlyList<SpeakerTurn> turns = await diarizer.Diarize([.. audio], speakerCount);
 
         Assert.Equal(2, turns.Select(turn => turn.Speaker).Distinct().Count());
         int?[] labels = [.. regions.Select(region => SpeakerAttribution.SpeakerFor(region.Start, region.End, turns))];

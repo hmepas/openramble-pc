@@ -34,8 +34,20 @@ public sealed class SpeakerDiarizer : IDisposable
     /// <summary>The embedding model's file, as <see cref="ModelManifest.BundledSpeakerEmbedding"/> installs it.</summary>
     public const string EmbeddingFile = "wespeaker_en_voxceleb_resnet34_LM.onnx";
 
-    /// <summary>sherpa-onnx's own default clustering threshold; smaller splits into more speakers.</summary>
-    public const float DefaultThreshold = 0.5f;
+    /// <summary>
+    /// Clustering distance threshold when the speaker count is unknown; smaller splits into more
+    /// speakers.
+    /// </summary>
+    /// <remarks>
+    /// Not sherpa-onnx's own default of 0.5, which over-split everything tried: a 20 s two-voice
+    /// clip came out as three speakers. Upstream's 0.42 does not carry over either - it is an
+    /// average-linkage distance over its own windows, a different clustering. 0.75 was the best
+    /// value on interleaved 7 s turns of FLEURS speakers (2, 3, 3 and 4 people, 43-91 s each):
+    /// every set got its true count, where 0.7 split one three-person set into five and 0.8
+    /// merged two sets down by a speaker. Over-splitting is the safer error: two labels for one
+    /// person read as such, one label for two people hides someone.
+    /// </remarks>
+    public const float DefaultThreshold = 0.75f;
 
     private readonly string segmentationModel;
     private readonly string embeddingModel;

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Serialization;
 using DictationCore;
 using OpenRamble.AppCore;
 
@@ -45,7 +46,7 @@ internal static class MeetingsCommand
         bool IsImported,
         RecordingCaptureKind CaptureKind,
         bool HasSummary,
-        Dictionary<string, string> SpeakerNames);
+        [property: JsonConverter(typeof(VerbatimKeysConverter))] Dictionary<string, string> SpeakerNames);
 
     /// <summary>The upstream <c>CLIMeetingExport</c>.</summary>
     private sealed record Export(MeetingRecordingMetadata Metadata, List<MeetingUtterance> Utterances);
@@ -164,7 +165,7 @@ internal static class MeetingsCommand
                             meta.IsImported,
                             meta.CaptureKind,
                             HasSummary: false,
-                            SpeakerNames: [])),
+                            meta.SpeakerNames)),
                     ];
                     Console.Out.Write(Encoding.UTF8.GetString(MeetingRecordingCoding.Encode(rows)) + "\n");
                 }
@@ -206,7 +207,10 @@ internal static class MeetingsCommand
                 Console.Out.Write(format switch
                 {
                     "markdown" => MeetingTranscriptFormatter.AgentMarkdown(target, utterances),
-                    "txt" => MeetingTranscriptFormatter.PlainText(utterances, speakers: !target.IsImported) + "\n",
+                    "txt" => MeetingTranscriptFormatter.PlainText(
+                        utterances,
+                        speakers: !target.IsImported,
+                        speakerNames: target.SpeakerNames) + "\n",
                     _ => Encoding.UTF8.GetString(MeetingRecordingCoding.Encode(new Export(target, utterances))) + "\n",
                 });
                 return 0;

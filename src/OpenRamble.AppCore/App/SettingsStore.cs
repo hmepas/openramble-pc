@@ -70,6 +70,12 @@ public sealed record AppSettings
     public bool LearnFromEdits { get; init; }
 
     /// <summary>
+    /// Split the other side of a meeting, and an imported file, into speakers once its transcript
+    /// is done. Off unless the person turned it on: it needs a separate download.
+    /// </summary>
+    public bool IdentifiesSpeakers { get; init; }
+
+    /// <summary>
     /// The revision of the setup flow the person has been through; <c>0</c> - never. Compared
     /// against <see cref="OnboardingRevision.Current"/>, so an update shows the flow again only
     /// when we decided it should - never merely because the version changed.

@@ -37,6 +37,41 @@ public sealed class TranscriptFormatTests : IDisposable
     private static string Text(TranscriptFormat format, FileTranscript transcript) =>
         Encoding.UTF8.GetString(format.Render(transcript));
 
+    /// <summary>Upstream 0.47 <c>--diarize</c>: every format names who speaks, and a cue holds one speaker.</summary>
+    [Fact]
+    public void DiarizedTurnsLabelEveryFormat()
+    {
+        var transcript = new FileTranscript(
+            "Hi there. Hello back.",
+            [
+                new ASRResult.Word("Hi", TimeSpan.FromSeconds(0), TimeSpan.FromSeconds(0.5)),
+                new ASRResult.Word("there.", TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(1)),
+                new ASRResult.Word("Hello", TimeSpan.FromSeconds(1.2), TimeSpan.FromSeconds(1.6)),
+                new ASRResult.Word("back.", TimeSpan.FromSeconds(1.6), TimeSpan.FromSeconds(2)),
+            ],
+            TimeSpan.FromSeconds(3),
+            TimeSpan.FromSeconds(0.1));
+        SpeakerTurn[] turns = [new(0, 1.1, 0), new(1.1, 2, 1)];
+        string Render(TranscriptFormat format) => Encoding.UTF8.GetString(format.Render(transcript, turns));
+
+        Assert.Equal("Speaker 1: Hi there.\nSpeaker 2: Hello back.\n", Render(TranscriptFormat.Txt));
+        Assert.Equal(
+            "1\n00:00:00,000 --> 00:00:01,000\nSpeaker 1: Hi there.\n\n2\n00:00:01,200 --> 00:00:02,000\nSpeaker 2: Hello back.\n\n",
+            Render(TranscriptFormat.Srt));
+
+        using JsonDocument json = JsonDocument.Parse(Render(TranscriptFormat.Json));
+        Assert.Equal(
+            ["Speaker 1", "Speaker 1", "Speaker 2", "Speaker 2"],
+            json.RootElement.GetProperty("words").EnumerateArray().Select(word => word.GetProperty("speaker").GetString()));
+        JsonElement segment = json.RootElement.GetProperty("segments")[1];
+        Assert.Equal("Speaker 2", segment.GetProperty("speaker").GetString());
+        Assert.Equal(1.1, segment.GetProperty("start").GetDouble());
+
+        // No turns: exactly the output before diarization existed.
+        Assert.Equal("Hi there. Hello back.\n", Encoding.UTF8.GetString(TranscriptFormat.Txt.Render(transcript, [])));
+        Assert.False(JsonDocument.Parse(TranscriptFormat.Json.Render(transcript)).RootElement.TryGetProperty("segments", out _));
+    }
+
     [Fact]
     public void SubtitleTimeCarriesAcrossMinutesAndPreservesUnicode()
     {

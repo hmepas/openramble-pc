@@ -51,7 +51,8 @@ public sealed partial class AppState
             recording.Title ?? RecordingsPlaceholder.DefaultTitle(recording.StartedAt),
             subtitle,
             RecordingsPlaceholder.DegradedNote(recording),
-            speakers: !recording.IsImported);
+            speakers: !recording.IsImported,
+            speakerNames: recording.SpeakerNames);
     }
 
     /// <summary>Whether <see cref="ExportAudio"/> can work for this recording: ffmpeg and sound on disk.</summary>

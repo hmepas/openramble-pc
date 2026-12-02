@@ -228,6 +228,13 @@ public sealed record MeetingRecordingMetadata : IJsonOnDeserialized
     [JsonIgnore]
     public bool IsMeeting => SystemAudio.WasRequested;
 
+    /// <summary>
+    /// Names the person gave diarized speakers, by speaker ID (<c>"Speaker 1": "Anna"</c>).
+    /// Empty until someone names one; absent from older files.
+    /// </summary>
+    [JsonConverter(typeof(VerbatimKeysConverter))]
+    public Dictionary<string, string> SpeakerNames { get; set; } = [];
+
     /// <summary>A new recording, stamped with the current schema version.</summary>
     public static MeetingRecordingMetadata Create(
         DateTimeOffset startedAt,
@@ -291,7 +298,9 @@ public sealed record MeetingRecordingMetadata : IJsonOnDeserialized
         && VideoFileName == other.VideoFileName
         && Equals(ScreenOptions, other.ScreenOptions)
         && DisplayName == other.DisplayName
-        && ImportLanguage == other.ImportLanguage;
+        && ImportLanguage == other.ImportLanguage
+        && SpeakerNames.Count == other.SpeakerNames.Count
+        && SpeakerNames.All(pair => other.SpeakerNames.TryGetValue(pair.Key, out string? name) && name == pair.Value);
 
     public override int GetHashCode() => HashCode.Combine(Id, StartedAt, Duration, Title);
 
@@ -301,6 +310,7 @@ public sealed record MeetingRecordingMetadata : IJsonOnDeserialized
         SystemAudio ??= new();
         Pauses ??= [];
         Gaps ??= [];
+        SpeakerNames ??= [];
     }
 }
 
@@ -323,7 +333,14 @@ public sealed record MeetingUtterance : IJsonOnDeserialized
     {
     }
 
-    public MeetingUtterance(MeetingChannel channel, double start, double end, string text, bool isFailed = false, Guid? id = null)
+    public MeetingUtterance(
+        MeetingChannel channel,
+        double start,
+        double end,
+        string text,
+        bool isFailed = false,
+        Guid? id = null,
+        string? speakerId = null)
     {
         Id = id ?? Guid.NewGuid();
         Channel = channel;
@@ -331,6 +348,7 @@ public sealed record MeetingUtterance : IJsonOnDeserialized
         End = end;
         Text = text;
         IsFailed = isFailed;
+        SpeakerId = speakerId;
     }
 
     [JsonRequired]
@@ -352,6 +370,15 @@ public sealed record MeetingUtterance : IJsonOnDeserialized
     /// then the transcript says so rather than skipping it.
     /// </summary>
     public bool IsFailed { get; set; }
+
+    /// <summary>
+    /// The diarized speaker (<c>"Speaker 1"</c>, ...), when speaker identification ran over this
+    /// utterance's channel; <c>null</c> keeps the channel's name. Not written when absent, so a
+    /// transcript nobody diarized reads exactly as before.
+    /// </summary>
+    [JsonPropertyName("speakerID")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SpeakerId { get; set; }
 
     void IJsonOnDeserialized.OnDeserialized() => Text ??= string.Empty;
 }
@@ -462,6 +489,39 @@ internal sealed class RecordingImportLanguageConverter : JsonConverter<Recording
 
     public override void Write(Utf8JsonWriter writer, RecordingImportLanguage value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value == RecordingImportLanguage.Hebrew ? "hebrew" : "automatic");
+}
+
+/// <summary>
+/// A string-keyed map written with its keys as they are: the options' camel-case key policy would
+/// turn <c>"Speaker 1"</c> into <c>"speaker 1"</c>, and the name would no longer find its speaker.
+/// </summary>
+public sealed class VerbatimKeysConverter : JsonConverter<Dictionary<string, string>>
+{
+    public override Dictionary<string, string> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject) { throw new JsonException("expected an object"); }
+
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            string key = reader.GetString()!;
+            if (!reader.Read() || reader.TokenType != JsonTokenType.String) { throw new JsonException("expected a string value"); }
+            map[key] = reader.GetString()!;
+        }
+
+        return map;
+    }
+
+    public override void Write(Utf8JsonWriter writer, Dictionary<string, string> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        foreach ((string key, string name) in value.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            writer.WriteString(key, name);
+        }
+
+        writer.WriteEndObject();
+    }
 }
 
 /// <summary>A per-channel frame count as a flat <c>[key, value, ...]</c> array, as Swift encodes it.</summary>

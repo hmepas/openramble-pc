@@ -39,6 +39,8 @@ public static class CommandLineTool
         Options:
           --format FORMAT        txt (default), json, srt or vtt (markdown/json/txt for meetings get)
           --output-dir DIRECTORY write separate transcripts here
+          --diarize              identify speakers offline (requires the speaker model:
+                                 turn on speaker identification in OpenRamble Settings)
           --model-dir DIRECTORY  use a prepared folder containing the GGUF model
           --check-model          check model availability without loading it
           --                     treat remaining arguments as file paths
@@ -116,7 +118,9 @@ public static class CommandLineTool
         }
 
         AppPaths paths = AppPaths.Standard();
-        string directory = ResolveEngineDirectory(options.ModelDirectory, Environment.GetEnvironmentVariable("OPENRAMBLE_MODELS_ROOT") ?? paths.Models());
+        string modelsRoot = Environment.GetEnvironmentVariable("OPENRAMBLE_MODELS_ROOT") ?? paths.Models();
+        string directory = ResolveEngineDirectory(options.ModelDirectory, modelsRoot);
+        (string Segmentation, string Embedding)? speakerModel = options.Diarize ? ResolveSpeakerModel(modelsRoot) : null;
         if (options.CheckModel)
         {
             Diagnostic("Model is installed and available.");
@@ -145,12 +149,15 @@ public static class CommandLineTool
         using var priority = new DictationPriority(paths.DictationPriorityLock());
         await priority.WaitForTurn(cancellationToken).ConfigureAwait(false);
         var transcriber = new LocalTranscriber(MakeEngine());
+        using SpeakerDiarizer? diarizer = speakerModel is { } speakerFolders
+            ? new SpeakerDiarizer(speakerFolders.Segmentation, speakerFolders.Embedding, priority)
+            : null;
         try
         {
             await transcriber.Prepare(directory).ConfigureAwait(false);
             await new FileTranscriber(transcriber, priority).Transcribe(
                 [.. jobs.Select(job => job.Input)],
-                (index, outcome) =>
+                async (index, outcome) =>
                 {
                     Job job = jobs[index];
                     try
@@ -161,25 +168,35 @@ public static class CommandLineTool
                             FileOutcome.Failed failed => throw failed.Error,
                             _ => throw new InvalidOperationException(),
                         };
+                        IReadOnlyList<SpeakerTurn>? speakers = null;
+                        if (diarizer is not null)
+                        {
+                            Diagnostic("Identifying speakers…");
+                            float[] samples = await Task.Run(() => ReadAll(job.Input), cancellationToken).ConfigureAwait(false);
+                            speakers = await diarizer.Diarize(samples, cancellationToken: cancellationToken).ConfigureAwait(false);
+                        }
+
                         if (job.Output is { } destination)
                         {
-                            options.Format.Write(transcript, destination);
+                            options.Format.Write(transcript, destination, speakers);
                             Diagnostic($"Saved: {destination}");
                         }
                         else
                         {
                             using Stream stdout = Console.OpenStandardOutput();
-                            stdout.Write(options.Format.Render(transcript));
+                            stdout.Write(options.Format.Render(transcript, speakers));
                             stdout.Flush();
                         }
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
                     }
                     catch (Exception error)
                     {
                         failures++;
                         Diagnostic($"Failed: {job.Input}: {error.Message}");
                     }
-
-                    return Task.CompletedTask;
                 },
                 (index, seconds, total) => Diagnostic(
                     $"Transcribing {index + 1}/{jobs.Count}: {(int)Math.Min(100, seconds / Math.Max(total, 0.001) * 100)}%"),
@@ -269,6 +286,38 @@ public static class CommandLineTool
         };
     }
 
+    /// <summary>
+    /// The two speaker-model folders for <c>--diarize</c>, checked the way the recognition model
+    /// is: the command line never downloads, the app does once the person turns the feature on.
+    /// </summary>
+    internal static (string Segmentation, string Embedding) ResolveSpeakerModel(string modelsRoot)
+    {
+        var folders = new List<string>();
+        foreach (ModelManifest manifest in new[] { ModelManifest.BundledDiarizationSegmentation(), ModelManifest.BundledSpeakerEmbedding() })
+        {
+            var layout = new ModelInstallLayout(manifest, modelsRoot);
+            if (!new ModelStore(manifest, layout, NoDownloads.Instance).InspectInstalledState().IsReady)
+            {
+                throw new CliError(
+                    69,
+                    "Speaker model is not installed. Open OpenRamble and turn on speaker identification in Settings.");
+            }
+
+            folders.Add(layout.EngineDirectory);
+        }
+
+        return (folders[0], folders[1]);
+    }
+
+    /// <summary>The whole file as 16 kHz mono, for the diarizer, which needs all of it at once.</summary>
+    private static float[] ReadAll(string path)
+    {
+        using AudioFileStream stream = AudioFileStream.Open(path);
+        var samples = new List<float>();
+        for (float[] chunk = stream.Read(); chunk.Length > 0; chunk = stream.Read()) { samples.AddRange(chunk); }
+        return [.. samples];
+    }
+
     /// <summary>What each app serves: on Linux Parakeet Ultra, keeping Parakeet v3 until Ultra is in.</summary>
     private static (ModelManifest Current, ModelManifest? Previous) Manifests() =>
         OperatingSystem.IsWindows()
@@ -311,6 +360,8 @@ internal sealed record Options
 
     public bool CheckModel { get; private set; }
 
+    public bool Diarize { get; private set; }
+
     public bool Help { get; private set; }
 
     public static Options Parse(IReadOnlyList<string> arguments)
@@ -336,6 +387,9 @@ internal sealed record Options
                     break;
                 case "--check-model":
                     options.CheckModel = true;
+                    break;
+                case "--diarize":
+                    options.Diarize = true;
                     break;
                 case "--model-dir":
                     options.ModelDirectory = Value(argument);

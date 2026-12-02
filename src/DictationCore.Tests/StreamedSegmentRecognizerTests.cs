@@ -154,6 +154,52 @@ public sealed class StreamedSegmentRecognizerTests
         Assert.Empty(recognized.Texts);
     }
 
+    [Fact]
+    public async Task TestPartialTextGrowsInOrderAndSkipsSilentSegments()
+    {
+        // The live preview is the words so far, joined: each recognized segment adds to it, in
+        // the order it was cut, and a segment of pure breath adds nothing and says nothing.
+        var partials = new List<string>();
+        var recognizer = new StreamedSegmentRecognizer(
+            async samples =>
+            {
+                int index = (int)samples[0];
+                await Task.Delay(30 - index * 10);
+                return Made(index == 1 ? "  " : $" word{index} ");
+            },
+            partial => { lock (partials) { partials.Add(partial); } });
+
+        for (int index = 0; index < 3; index += 1) { recognizer.Submit([index]); }
+        await recognizer.Finish();
+
+        Assert.Equal(["word0", "word0 word2"], partials);
+    }
+
+    [Fact]
+    public async Task TestNoPartialTextAfterCancel()
+    {
+        // A cancelled take's segment still in the engine must not paint words afterwards.
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var partials = new List<string>();
+        var recognizer = new StreamedSegmentRecognizer(
+            async _ =>
+            {
+                entered.TrySetResult();
+                await release.Task;
+                return Made("late");
+            },
+            partial => { lock (partials) { partials.Add(partial); } });
+
+        recognizer.Submit([1]);
+        await entered.Task;
+        recognizer.Cancel();
+        release.SetResult();
+        await recognizer.Finish();
+
+        Assert.Empty(partials);
+    }
+
     /// <summary>Records the highest number of callers inside the block at once.</summary>
     private sealed class ConcurrencyCounter
     {

@@ -495,4 +495,31 @@ public sealed class OverlayModelTests
 
         Assert.Equal(spokenBefore, announcer.Announcements.Count);
     }
+
+    /// <summary>
+    /// The live words ride on the take while it listens and is written down, are never said
+    /// out loud, and do not outlive it: a new take or a dismissal starts without them.
+    /// </summary>
+    [Fact]
+    public void LivePreviewShowsDuringTheTakeOnlyAndIsNeverSpoken()
+    {
+        model.Show(DictationState.Listening, TimeSpan.Zero);
+        model.SetLivePreview("  hello there  ");
+
+        Assert.Equal("hello there", model.Content.LivePreview);
+        Assert.True(model.Content.ShowsDictatedWords);
+        Assert.DoesNotContain("hello", model.Content.AccessibilityLabel);
+
+        model.Show(DictationState.Transcribing, TimeSpan.Zero);
+        Assert.Equal("hello there", model.Content.LivePreview);
+        Assert.DoesNotContain(announcer.Messages, message => message.Contains("hello"));
+
+        model.Hide();
+        Assert.Null(model.LivePreview);
+
+        model.Show(DictationState.Listening, TimeSpan.Zero);
+        Assert.Null(model.Content.LivePreview);
+        model.SetLivePreview("   ");
+        Assert.Null(model.Content.LivePreview);
+    }
 }

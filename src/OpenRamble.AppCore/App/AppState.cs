@@ -137,6 +137,7 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
         learnFromEdits = settings.LearnFromEdits;
         hotkey = ParseHotkey(settings.Hotkey);
         soundsEnabled = settings.SoundsEnabled;
+        showsLivePreview = settings.ShowsLivePreview;
         // Every one of these reads through the defaults the revert arrow uses, so what the app
         // starts with and what the arrow gives back cannot be two different values.
         defaultLastTakeShortcut = environment.DefaultLastTakeShortcut;
@@ -458,6 +459,9 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
                 AudioInputDevicePolicy.Preferred(InputDeviceUid, AvailableInputDevices)?.Name;
             built.OnEnginePreparationWait = waiting =>
                 (overlay as IEngineWaitPresenting)?.SetWaitingForEngine(waiting);
+            // Raw words of the segments recognized so far. Shown, never logged.
+            built.OnLivePreviewChange = text =>
+                (overlay as ILivePreviewPresenting)?.SetLivePreview(ShowsLivePreview ? text : null);
 
             controller = built;
         }

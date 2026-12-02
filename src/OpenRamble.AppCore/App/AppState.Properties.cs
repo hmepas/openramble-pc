@@ -31,6 +31,7 @@ public sealed partial class AppState
     private IReadOnlyList<DictionaryReplacement> replacements;
     private DictationHotkey hotkey;
     private bool soundsEnabled;
+    private bool showsLivePreview;
     private bool learnFromEdits;
     private bool launchAtLogin;
     private DictationSpeedReport? lastSpeed;
@@ -317,6 +318,21 @@ public sealed partial class AppState
         {
             if (!Set(ref soundsEnabled, value)) { return; }
             UpdateSettings(current => current with { SoundsEnabled = value });
+        }
+    }
+
+    /// <summary>
+    /// Show the words recognized so far in the dictation panel while speaking. Turning it off
+    /// mid-take takes the words already shown away at once.
+    /// </summary>
+    public bool ShowsLivePreview
+    {
+        get { lock (gate) { return showsLivePreview; } }
+        set
+        {
+            if (!Set(ref showsLivePreview, value)) { return; }
+            UpdateSettings(current => current with { ShowsLivePreview = value });
+            if (!value) { (overlay as ILivePreviewPresenting)?.SetLivePreview(null); }
         }
     }
 

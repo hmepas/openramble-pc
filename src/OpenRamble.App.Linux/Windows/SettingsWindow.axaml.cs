@@ -130,6 +130,7 @@ public sealed partial class SettingsWindow : Window, IDictationSink
         Toggle(LaunchToggle, on => state.LaunchAtLogin = on);
         Toggle(TrailingSpaceToggle, on => state.AppendsTrailingSpace = on);
         Toggle(SoundsToggle, on => state.SoundsEnabled = on);
+        Toggle(LivePreviewToggle, on => state.ShowsLivePreview = on);
         Toggle(SilenceToggle, on => state.StopsOnSilence = on);
         Toggle(LearnToggle, on => state.LearnFromEdits = on);
         Toggle(LoggingToggle, on => state.DetailedLogging = on);
@@ -271,6 +272,8 @@ public sealed partial class SettingsWindow : Window, IDictationSink
         Changed(RevertTrailingSpace, state.AppendsTrailingSpace != SettingsDefaults.AppendsTrailingSpace);
         SoundsToggle.IsChecked = state.SoundsEnabled;
         Changed(RevertSounds, state.SoundsEnabled != SettingsDefaults.SoundsEnabled);
+        LivePreviewToggle.IsChecked = state.ShowsLivePreview;
+        Changed(RevertLivePreview, state.ShowsLivePreview != SettingsDefaults.ShowsLivePreview);
         SilenceToggle.IsChecked = state.StopsOnSilence;
         Changed(RevertSilence, state.StopsOnSilence != SettingsDefaults.StopsOnSilence);
 
@@ -419,6 +422,8 @@ public sealed partial class SettingsWindow : Window, IDictationSink
     private void OnRevertTrailingSpace(object? sender, RoutedEventArgs args) => state.AppendsTrailingSpace = SettingsDefaults.AppendsTrailingSpace;
 
     private void OnRevertSounds(object? sender, RoutedEventArgs args) => state.SoundsEnabled = SettingsDefaults.SoundsEnabled;
+
+    private void OnRevertLivePreview(object? sender, RoutedEventArgs args) => state.ShowsLivePreview = SettingsDefaults.ShowsLivePreview;
 
     private void OnRevertDevice(object? sender, RoutedEventArgs args) => state.InputDeviceUid = SettingsDefaults.InputDeviceUid;
 

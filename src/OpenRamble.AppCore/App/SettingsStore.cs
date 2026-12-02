@@ -19,6 +19,9 @@ public sealed record AppSettings
 
     public bool SoundsEnabled { get; init; } = true;
 
+    /// <summary>Show the words recognized so far in the dictation panel while speaking.</summary>
+    public bool ShowsLivePreview { get; init; } = SettingsDefaults.ShowsLivePreview;
+
     /// <summary>
     /// The chord that pastes the last take, stored as <see cref="KeyCombination.RawValue"/>;
     /// <c>null</c> - never chosen, so the platform's default; empty or unparsable - cleared.

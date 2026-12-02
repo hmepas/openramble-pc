@@ -506,6 +506,75 @@ public sealed partial class SettingsWindow : Window, IDictationSink
         SpeakersToggle.IsChecked = state.IdentifiesSpeakers;
         Changed(RevertSpeakers, state.IdentifiesSpeakers != SettingsDefaults.IdentifiesSpeakers);
         speakerModelAction = RenderRow(ModelStatus.Speakers(state.SpeakerModelState, state.SpeakerModelMegabytes), SpeakerModelRow);
+        RenderVoiceprints();
+    }
+
+    /// <summary>The list the voiceprint rows were built from: the same list is not rebuilt.</summary>
+    private IReadOnlyList<Voiceprint>? renderedVoiceprints;
+
+    /// <summary>"Delete All…" was pressed: its row asks again until confirmed or cancelled.</summary>
+    private bool confirmingDeleteAllVoiceprints;
+
+    private void RenderVoiceprints()
+    {
+        VoiceprintsProblem.Text = state.VoiceprintsProblem?.Message ?? string.Empty;
+        VoiceprintsProblem.Foreground = StatusBrushes.Attention;
+        VoiceprintsProblem.IsVisible = state.VoiceprintsProblem is not null;
+
+        IReadOnlyList<Voiceprint> voiceprints = state.Voiceprints;
+        if (voiceprints.Count == 0) { confirmingDeleteAllVoiceprints = false; }
+        DeleteAllVoiceprintsRow.IsVisible = voiceprints.Count > 0;
+        DeleteAllVoiceprintsBlock.Detail = confirmingDeleteAllVoiceprints
+            ? "Forget every saved voice? Recordings keep the names already given."
+            : null;
+        DeleteAllVoiceprintsButton.IsVisible = !confirmingDeleteAllVoiceprints;
+        CancelDeleteAllVoiceprintsButton.IsVisible = confirmingDeleteAllVoiceprints;
+        ConfirmDeleteAllVoiceprintsButton.IsVisible = confirmingDeleteAllVoiceprints;
+
+        if (ReferenceEquals(voiceprints, renderedVoiceprints)) { return; }
+        renderedVoiceprints = voiceprints;
+        VoiceprintRows.Children.Clear();
+        foreach (Voiceprint voiceprint in voiceprints)
+        {
+            Guid id = voiceprint.Id;
+            var delete = new Button { Classes = { "quiet" }, Content = "Delete" };
+            AutomationProperties.SetName(delete, "Delete voiceprint " + voiceprint.Name);
+            ToolTip.SetTip(delete, "Remove saved voiceprint");
+            delete.Click += (_, _) => state.DeleteVoiceprint(id);
+            VoiceprintRows.Children.Add(new Border { Classes = { "hairline" } });
+            VoiceprintRows.Children.Add(new BlockRow
+            {
+                Title = voiceprint.Name,
+                Detail = VoiceprintDetail(voiceprint),
+                Content = delete,
+            });
+        }
+    }
+
+    /// <summary>"3 samples · updated 2 Dec 2026": how much it has heard, and when last.</summary>
+    private static string VoiceprintDetail(Voiceprint voiceprint)
+    {
+        string samples = voiceprint.SampleCount == 1 ? "1 sample" : voiceprint.SampleCount.ToString(CultureInfo.CurrentCulture) + " samples";
+        return samples + " · updated " + voiceprint.UpdatedAt.ToLocalTime().ToString("d MMM yyyy", CultureInfo.CurrentCulture);
+    }
+
+    private void OnDeleteAllVoiceprints(object? sender, RoutedEventArgs args)
+    {
+        confirmingDeleteAllVoiceprints = true;
+        RenderVoiceprints();
+    }
+
+    private void OnCancelDeleteAllVoiceprints(object? sender, RoutedEventArgs args)
+    {
+        confirmingDeleteAllVoiceprints = false;
+        RenderVoiceprints();
+    }
+
+    private void OnConfirmDeleteAllVoiceprints(object? sender, RoutedEventArgs args)
+    {
+        confirmingDeleteAllVoiceprints = false;
+        state.DeleteAllVoiceprints();
+        RenderVoiceprints();
     }
 
     private void PerformSpeakerModel(ModelStatus.Action action)

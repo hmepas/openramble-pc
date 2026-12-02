@@ -476,7 +476,7 @@ public sealed class LibraryWindowTests : IDisposable
     /// An imported interview with its words, a real two-channel WAV (the microphone's channel
     /// carries the file) and, when asked, diarized labels and names.
     /// </summary>
-    private Guid SeedInterview(bool labelled, Dictionary<string, string>? names = null)
+    private Guid SeedInterview(bool labelled, Dictionary<string, string>? names = null, Dictionary<string, float[]>? voices = null)
     {
         var store = new MeetingStore(harness.Paths.Recordings(), harness.RecordingTrasher);
         MeetingRecordingMetadata recording = MeetingRecordingMetadata.Create(
@@ -488,6 +488,7 @@ public sealed class LibraryWindowTests : IDisposable
             transcriptionState: MeetingTranscriptionState.Complete,
             importLanguage: RecordingImportLanguage.Automatic);
         foreach ((string speaker, string name) in names ?? []) { recording.SpeakerNames[speaker] = name; }
+        foreach ((string speaker, float[] voice) in voices ?? []) { recording.SpeakerEmbeddings[speaker] = voice; }
         store.Write(recording);
         var writer = new MeetingWriter(store.Directory(recording.Id));
         writer.Open();
@@ -585,6 +586,55 @@ public sealed class LibraryWindowTests : IDisposable
         Press(Key.Enter, PhysicalKey.Enter);
         Assert.Empty(state.Recordings.First(stored => stored.Id == id).SpeakerNames);
         Assert.Equal(["Speaker 1", "Speaker 2"], Headings(detail));
+    }
+
+    private static CheckBox? RememberVoiceOf(RecordingDetailView detail) =>
+        detail.GetVisualDescendants().OfType<CheckBox>()
+            .SingleOrDefault(box => Equals(box.Content, "Remember this voice on this device") && box.IsEffectivelyVisible);
+
+    /// <summary>
+    /// "Remember this voice" sits beside the editor only for a speaker whose voice the recording
+    /// kept; on by default it saves a voiceprint with the name, unticked it only renames. The
+    /// caret on the check box keeps the rename open, and Return there commits as in the box.
+    /// </summary>
+    [AvaloniaFact]
+    public void RenamingASpeakerWithAVoiceOffersToRememberIt()
+    {
+        Guid id = SeedInterview(labelled: true, voices: new Dictionary<string, float[]> { ["Speaker 2"] = [0, 1, 0] });
+        AppState state = harness.MakeState();
+        Open(state);
+        RecordingDetailView detail = OpenRecording("Interview");
+
+        // Speaker 1 has no voice to remember: no check box, and nothing is saved.
+        Click(ButtonNamed(detail, "Rename Speaker 1"));
+        Assert.Null(RememberVoiceOf(detail));
+        Type("Anna");
+        Press(Key.Enter, PhysicalKey.Enter);
+        Assert.Equal("Anna", state.Recordings.First(stored => stored.Id == id).SpeakerNames["Speaker 1"]);
+        Assert.Empty(state.Voiceprints);
+
+        // Speaker 2 has: on by default; unticked, the name is given but no voiceprint saved.
+        Click(ButtonNamed(detail, "Rename Speaker 2"));
+        CheckBox remember = Assert.IsType<CheckBox>(RememberVoiceOf(detail));
+        Assert.True(remember.IsChecked);
+        Type("Grisha");
+        remember.Focus();
+        remember.IsChecked = false;
+        Ui.Settle();
+        Assert.NotNull(RememberVoiceOf(detail));
+        Press(Key.Enter, PhysicalKey.Enter);
+        Assert.Equal("Grisha", state.Recordings.First(stored => stored.Id == id).SpeakerNames["Speaker 2"]);
+        Assert.Empty(state.Voiceprints);
+        Assert.Null(RememberVoiceOf(detail));
+
+        // Opened again it is ticked again, and Return saves the voice under the name.
+        Click(ButtonNamed(detail, "Rename Grisha"));
+        remember = Assert.IsType<CheckBox>(RememberVoiceOf(detail));
+        Assert.True(remember.IsChecked);
+        Type("Boris");
+        Press(Key.Enter, PhysicalKey.Enter);
+        Assert.Equal("Boris", state.Recordings.First(stored => stored.Id == id).SpeakerNames["Speaker 2"]);
+        Assert.Equal(["Boris"], state.Voiceprints.Select(voiceprint => voiceprint.Name));
     }
 
     [AvaloniaFact]

@@ -919,6 +919,10 @@ public sealed class AppHarness : IDisposable
     /// <summary>The speaker diarizer; <c>null</c> - the real one, which no test here loads.</summary>
     public Func<float[], CancellationToken, Task<IReadOnlyList<SpeakerTurn>>>? DiarizeSpeakers { get; set; }
 
+    /// <summary>The speaker embedder; by default no speaker has a voice embedding.</summary>
+    public Func<float[], IReadOnlyList<SpeakerTurn>, CancellationToken, Task<IReadOnlyDictionary<int, float[]>>> EmbedSpeakers { get; set; } =
+        (_, _, _) => Task.FromResult<IReadOnlyDictionary<int, float[]>>(new Dictionary<int, float[]>());
+
     public FakeMeetingCapture MeetingCapture { get; } = new();
 
     internal FakeAnnouncer Announcer { get; } = new();
@@ -1031,6 +1035,7 @@ public sealed class AppHarness : IDisposable
             RecordingTrasher = RecordingTrasher,
             RecordingCompressor = RecordingCompressor,
             DiarizeSpeakers = DiarizeSpeakers,
+            EmbedSpeakers = EmbedSpeakers,
             MakeMeetingCapture = MeetingCapture.Factory,
             SupportsSystemAudio = SupportsSystemAudio,
             Announcer = Announcer,

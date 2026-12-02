@@ -235,6 +235,14 @@ public sealed record MeetingRecordingMetadata : IJsonOnDeserialized
     [JsonConverter(typeof(VerbatimKeysConverter))]
     public Dictionary<string, string> SpeakerNames { get; set; } = [];
 
+    /// <summary>
+    /// Each diarized speaker's L2-normalised voice embedding, by speaker ID, kept locally so any
+    /// speaker can be saved as a named voiceprint later (upstream <c>speakerEmbeddings</c>).
+    /// Empty until speakers are identified; absent from older files.
+    /// </summary>
+    [JsonConverter(typeof(VerbatimKeysConverter<float[]>))]
+    public Dictionary<string, float[]> SpeakerEmbeddings { get; set; } = [];
+
     /// <summary>A new recording, stamped with the current schema version.</summary>
     public static MeetingRecordingMetadata Create(
         DateTimeOffset startedAt,
@@ -300,7 +308,9 @@ public sealed record MeetingRecordingMetadata : IJsonOnDeserialized
         && DisplayName == other.DisplayName
         && ImportLanguage == other.ImportLanguage
         && SpeakerNames.Count == other.SpeakerNames.Count
-        && SpeakerNames.All(pair => other.SpeakerNames.TryGetValue(pair.Key, out string? name) && name == pair.Value);
+        && SpeakerNames.All(pair => other.SpeakerNames.TryGetValue(pair.Key, out string? name) && name == pair.Value)
+        && SpeakerEmbeddings.Count == other.SpeakerEmbeddings.Count
+        && SpeakerEmbeddings.All(pair => other.SpeakerEmbeddings.TryGetValue(pair.Key, out float[]? embedding) && embedding.SequenceEqual(pair.Value));
 
     public override int GetHashCode() => HashCode.Combine(Id, StartedAt, Duration, Title);
 
@@ -311,6 +321,7 @@ public sealed record MeetingRecordingMetadata : IJsonOnDeserialized
         Pauses ??= [];
         Gaps ??= [];
         SpeakerNames ??= [];
+        SpeakerEmbeddings ??= [];
     }
 }
 
@@ -518,6 +529,40 @@ public sealed class VerbatimKeysConverter : JsonConverter<Dictionary<string, str
         foreach ((string key, string name) in value.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             writer.WriteString(key, name);
+        }
+
+        writer.WriteEndObject();
+    }
+}
+
+/// <summary>
+/// <see cref="VerbatimKeysConverter"/> for any value type: keys as they are, values as the
+/// options write them.
+/// </summary>
+public sealed class VerbatimKeysConverter<TValue> : JsonConverter<Dictionary<string, TValue>>
+{
+    public override Dictionary<string, TValue> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject) { throw new JsonException("expected an object"); }
+
+        var map = new Dictionary<string, TValue>(StringComparer.Ordinal);
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            string key = reader.GetString()!;
+            if (!reader.Read()) { throw new JsonException("expected a value"); }
+            map[key] = JsonSerializer.Deserialize<TValue>(ref reader, options) ?? throw new JsonException("expected a value");
+        }
+
+        return map;
+    }
+
+    public override void Write(Utf8JsonWriter writer, Dictionary<string, TValue> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        foreach ((string key, TValue item) in value.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            writer.WritePropertyName(key);
+            JsonSerializer.Serialize(writer, item, options);
         }
 
         writer.WriteEndObject();

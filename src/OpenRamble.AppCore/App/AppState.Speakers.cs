@@ -100,6 +100,7 @@ public sealed partial class AppState
         speakerSegmentationDirectory = segmentation.EngineDirectory;
         speakerEmbeddingDirectory = embedding.EngineDirectory;
         diarizeSpeakers = environment.DiarizeSpeakers;
+        SetUpVoiceprints(environment);
     }
 
     /// <summary>Look at the disk again, unless a download owns the state right now.</summary>
@@ -254,6 +255,10 @@ public sealed partial class AppState
             DiagnosticLog.Emit("speakers.begin", ("audio_ms", samples.Length / 16), ("channels", channels.Count));
             IReadOnlyList<SpeakerTurn> turns = await Diarize(samples, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
+            Dictionary<string, float[]> embeddings = turns.Count == 0
+                ? []
+                : await EmbedSpeakers(samples, turns, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
 
             // The transcript as it is now, in case anything was written meanwhile.
             MeetingTranscript latest = store.Transcript(id) ?? transcript;
@@ -265,6 +270,17 @@ public sealed partial class AppState
             // The store refuses a recording trashed meanwhile.
             store.Write(latest with { Utterances = [.. labelled] }, id);
             lock (gate) { loadedTranscripts[id] = labelled; }
+
+            // Upstream: the voices are kept for a later "remember", and a remembered voice names
+            // its speaker unless the person already did.
+            IReadOnlyDictionary<string, string> matched = DictationCore.Voiceprints.Match(embeddings, Voiceprints);
+            store.Update(id, metadata =>
+            {
+                metadata.SpeakerEmbeddings = embeddings;
+                foreach ((string speakerId, string name) in matched) { metadata.SpeakerNames.TryAdd(speakerId, name); }
+            });
+            ReloadRecordings();
+            DiagnosticLog.Emit("voiceprints.matched", ("speakers", embeddings.Count), ("matched", matched.Count));
             DiagnosticLog.Emit(
                 "speakers.end",
                 ("ms", Stopwatch.GetElapsedTime(began)),
@@ -293,21 +309,30 @@ public sealed partial class AppState
     }
 
     /// <summary>
-    /// Give a diarized speaker a name in one recording (upstream <c>renameSpeaker</c>, without
-    /// Voiceprints); a blank name gives the speaker back its number.
+    /// Give a diarized speaker a name in one recording (upstream <c>renameSpeaker</c>); a blank
+    /// name gives the speaker back its number.
     /// </summary>
-    public void RenameSpeaker(Guid recordingId, string speakerId, string? name)
+    /// <param name="saveAsVoiceprint">
+    /// Also remember this speaker's voice under the name, so later recordings name them by
+    /// themselves (upstream's "Remember this voice locally", on by default). Does nothing for a
+    /// blank name or a speaker without a stored embedding.
+    /// </param>
+    public void RenameSpeaker(Guid recordingId, string speakerId, string? name, bool saveAsVoiceprint = true)
     {
         if (meetingStore is null) { return; }
         string trimmed = name?.Trim() ?? string.Empty;
         try
         {
-            meetingStore.Update(recordingId, metadata =>
+            MeetingRecordingMetadata? renamed = meetingStore.Update(recordingId, metadata =>
             {
                 if (trimmed.Length == 0) { metadata.SpeakerNames.Remove(speakerId); }
                 else { metadata.SpeakerNames[speakerId] = trimmed; }
             });
             ReloadRecordings();
+            if (saveAsVoiceprint && trimmed.Length > 0 && renamed is not null)
+            {
+                RememberVoice(renamed, speakerId, trimmed);
+            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -376,16 +401,20 @@ public sealed partial class AppState
     {
         CancellationTokenSource? running;
         SpeakerDiarizer? diarizer;
+        SpeakerEmbedder? embedder;
         lock (gate)
         {
             running = speakerCancellation;
             diarizer = speakerDiarizer;
             speakerDiarizer = null;
+            embedder = speakerEmbedder;
+            speakerEmbedder = null;
         }
 
         CancelQuietly(running);
 
         // A run inside the library cannot be stopped and the handle waits for it; quitting does not.
         if (diarizer is not null) { _ = Task.Run(diarizer.Dispose); }
+        if (embedder is not null) { _ = Task.Run(embedder.Dispose); }
     }
 }

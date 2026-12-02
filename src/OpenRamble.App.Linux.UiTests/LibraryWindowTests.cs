@@ -470,6 +470,95 @@ public sealed class LibraryWindowTests : IDisposable
         Assert.Equal(default, Offset);
     }
 
+    [AvaloniaFact]
+    public void DeleteAgainDeletesTheRowSelectedInItsPlace()
+    {
+        Seed();
+        AppState state = harness.MakeState();
+        Open(state);
+        const string second = "take number 1 with a few words in it";
+        int count = state.History.Count;
+
+        Click(Row(second));
+        Press(Key.Delete, PhysicalKey.Delete);
+        Assert.Equal(count - 1, state.History.Count);
+        List<string?> next = SelectedNames();
+        Assert.Single(next);
+        Assert.True(List.IsKeyboardFocusWithin);
+
+        Press(Key.Delete, PhysicalKey.Delete);
+
+        Assert.Equal(count - 2, state.History.Count);
+        Assert.DoesNotContain(Rows(), row => Name(row) == next[0]);
+        Assert.Single(SelectedNames());
+    }
+
+    [AvaloniaFact]
+    public void BackspaceDeletesEverySelectedRowAndAgainTheNext()
+    {
+        Seed();
+        AppState state = harness.MakeState();
+        Open(state);
+        const string second = "take number 1 with a few words in it", fourth = "take number 3 with a few words in it";
+        int count = state.History.Count;
+
+        Click(Row(second));
+        Click(Row(fourth), RawInputModifiers.Shift);
+        Assert.Equal(3, SelectedNames().Count);
+
+        Press(Key.Back, PhysicalKey.Backspace);
+        Assert.Equal(count - 3, state.History.Count);
+        Assert.Single(SelectedNames());
+
+        Press(Key.Back, PhysicalKey.Backspace);
+        Assert.Equal(count - 4, state.History.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task DeleteAgainAfterARecordingWentToTheTrashDeletesTheNext()
+    {
+        Seed();
+        AppState state = harness.MakeState();
+        Open(state);
+        int count = state.Recordings.Count + state.History.Count;
+
+        Click(Row("Call 0"));
+        Press(Key.Delete, PhysicalKey.Delete);
+        await Ui.WaitFor("the recording is in the Trash", () => state.Recordings.Count + state.History.Count == count - 1);
+        Ui.Settle();
+        Assert.Single(SelectedNames());
+        Assert.True(List.IsKeyboardFocusWithin);
+
+        Press(Key.Delete, PhysicalKey.Delete);
+        await Ui.WaitFor("the next is gone too", () => state.Recordings.Count + state.History.Count == count - 2);
+    }
+
+    [AvaloniaFact]
+    public void BackspaceInTheSearchBoxOrTheTitleEditsTextAndDeletesNothing()
+    {
+        Seed();
+        AppState state = harness.MakeState();
+        Open(state);
+        int count = state.Recordings.Count + state.History.Count;
+        TextBox search = window!.FindControl<TextBox>("SearchBox")!;
+
+        search.Focus();
+        Type("takes");
+        Press(Key.Back, PhysicalKey.Backspace);
+        Assert.Equal("take", search.Text);
+        Assert.Equal(count, state.Recordings.Count + state.History.Count);
+        search.Text = string.Empty;
+
+        RecordingDetailView detail = OpenRecording("Call 0");
+        DoubleClick(TitleOf(detail));
+        TextBox editor = EditorOf(detail);
+        Assert.True(editor.IsFocused);
+        Type("Plans");
+        Press(Key.Back, PhysicalKey.Backspace);
+        Assert.Equal("Plan", editor.Text);
+        Assert.Equal(count, state.Recordings.Count + state.History.Count);
+    }
+
     // MARK: - Speakers
 
     /// <summary>

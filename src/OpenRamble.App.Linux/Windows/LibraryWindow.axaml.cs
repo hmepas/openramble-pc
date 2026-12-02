@@ -321,6 +321,9 @@ public sealed partial class LibraryWindow : Window, IDictationSink
             }
         }
 
+        // A removed row takes the keyboard focus with it: had the list had it, the row selected in
+        // its place gets it, so Delete again deletes that one.
+        bool focused = ItemList.IsKeyboardFocusWithin;
         updating = true;
         try
         {
@@ -333,8 +336,9 @@ public sealed partial class LibraryWindow : Window, IDictationSink
             var available = listed.Select(item => item.Id).ToHashSet();
             selection.IntersectWith(available);
             if (selection.Count == 0 && listed.Count > 0) { selection = [listed[0].Id]; }
-            ApplySelectionToList();
+            LibraryRow? selected = ApplySelectionToList();
             if (refiltered) { ItemList.Scroll?.Offset = default; }
+            if (focused && !ItemList.IsKeyboardFocusWithin) { FocusRow(selected); }
         }
         finally
         {
@@ -635,6 +639,14 @@ public sealed partial class LibraryWindow : Window, IDictationSink
         return wanted.LastOrDefault();
     }
 
+    /// <summary>The row's container takes the focus; not realized (scrolled away), the list itself.</summary>
+    private void FocusRow(LibraryRow? row)
+    {
+        ItemList.UpdateLayout();
+        if (row is not null && ItemList.ContainerFromItem(row) is ListBoxItem container && container.Focus()) { return; }
+        ItemList.Focus();
+    }
+
     private void OnListSelectionChanged(object? sender, SelectionChangedEventArgs args)
     {
         if (updating) { return; }
@@ -906,7 +918,8 @@ public sealed partial class LibraryWindow : Window, IDictationSink
     {
         switch (args.Key)
         {
-            case Key.Delete when selection.Count > 0:
+            // Backspace as on a Mac; text boxes are outside the list, so it never reaches here from one.
+            case Key.Delete or Key.Back when selection.Count > 0:
                 _ = DeleteItems(SelectedItems);
                 args.Handled = true;
                 break;

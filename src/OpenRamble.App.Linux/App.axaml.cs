@@ -110,10 +110,9 @@ public sealed partial class App : Application
         overlay = panel;
 
         AppPaths paths = AppPaths.Standard();
-        // Parakeet Ultra on transcribe.cpp. Parakeet v3 on sherpa-onnx stays only for a machine
-        // that already holds it: it dictates with that until Ultra is downloaded and loaded.
-        var transcriber = new LocalTranscriber(
-            new EngineByModelFiles(new TranscribeCppAdapter(), new SherpaOnnxAdapter()));
+        // Parakeet Ultra on ore. Parakeet v3 on sherpa-onnx stays only for a machine that already
+        // holds it: it dictates with that until Ultra is downloaded and loaded.
+        var transcriber = new LocalTranscriber(EngineByModelFiles.Shipping());
         var inserter = new LinuxTextInserter(
             reportRestoreFailure: _ => state?.ReportClipboardRestoreFailure(),
             // The one wire without which the insertion path silently loses a guarantee: nothing on

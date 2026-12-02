@@ -269,7 +269,7 @@ public static class CommandLineTool
     private static IASREngineAdapting MakeEngine() =>
         OperatingSystem.IsWindows()
             ? new SherpaOnnxAdapter()
-            : new EngineByModelFiles(new TranscribeCppAdapter(), new SherpaOnnxAdapter());
+            : EngineByModelFiles.Shipping();
 
     private static void Diagnostic(string text) => Console.Error.WriteLine(text);
 

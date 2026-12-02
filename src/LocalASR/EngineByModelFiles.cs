@@ -4,7 +4,7 @@ namespace LocalASR;
 
 /// <summary>
 /// Recognizes with whichever engine reads the model in the directory it is loaded from: a GGUF
-/// file goes to transcribe.cpp, anything else to sherpa-onnx.
+/// file goes to ore (or transcribe.cpp), anything else to sherpa-onnx.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -31,6 +31,34 @@ public sealed class EngineByModelFiles : IASREngineAdapting
     {
         this.gguf = gguf;
         this.onnx = onnx;
+    }
+
+    /// <summary>For the test that guards which engine Linux ships.</summary>
+    internal IASREngineAdapting Gguf => gguf;
+
+    /// <summary>
+    /// What Linux ships: Parakeet Ultra on <see cref="OreAdapter"/>, Parakeet v3 on sherpa-onnx.
+    /// <c>OPENRAMBLE_ENGINE=tcpp</c> runs Ultra on <see cref="TranscribeCppAdapter"/> instead,
+    /// for comparing the two while the switch is new.
+    /// </summary>
+    public static EngineByModelFiles Shipping() =>
+        new(Environment.GetEnvironmentVariable("OPENRAMBLE_ENGINE") == "tcpp"
+                ? new TranscribeCppAdapter()
+                : new OreAdapter(),
+            new SherpaOnnxAdapter());
+
+    /// <summary>
+    /// The kernel set the serving engine computes with, for the diagnostics log; null when the
+    /// engine does not say (transcribe.cpp, sherpa-onnx) or nothing is loaded.
+    /// </summary>
+    public string? Kernels
+    {
+        get
+        {
+            IASREngineAdapting? engine;
+            lock (gate) { engine = active; }
+            return (engine as OreAdapter)?.Kernels;
+        }
     }
 
     public async Task LoadModels(string directory)

@@ -45,13 +45,13 @@ internal static class Program
             Environment variables:
               OPENRAMBLE_MODELS_ROOT     installation root (%LOCALAPPDATA%\OpenRambleData\Models default)
               OPENRAMBLE_MODEL_DIR       engine folder past the storage (for measurements)
-              OPENRAMBLE_ASR_ENGINE      transcribe-cpp (Parakeet Ultra; default outside Windows) | sherpa-onnx (Parakeet v3)
+              OPENRAMBLE_ASR_ENGINE      ore (Parakeet Ultra; default outside Windows) | transcribe-cpp (Parakeet Ultra) | sherpa-onnx (Parakeet v3)
               OPENRAMBLE_ASR_PRECISION   sherpa-onnx: int8 (default) | float32 | int4 (weight-only, see scripts/quantize-parakeet-int4.py)
               OPENRAMBLE_ASR_PROVIDER    sherpa-onnx: cpu (default) | cuda | directml
               OPENRAMBLE_ASR_THREADS     threads per recognition (default: the engine's product value, 4)
               OPENRAMBLE_ASR_DECODING    sherpa-onnx: greedy_search (default) | modified_beam_search
               OPENRAMBLE_ASR_PREWARM=on  run the same inference warm-up as the shipping app
-              OPENRAMBLE_ASR_VOCABULARY  comma-separated taught words (transcribe-cpp), as the app passes them
+              OPENRAMBLE_ASR_VOCABULARY  comma-separated taught words (ore, transcribe-cpp), as the app passes them
               OPENRAMBLE_EVAL_PIPELINE   on | exact - score the text after the replacement dictionary
             """);
         return 64;
@@ -138,18 +138,20 @@ internal static class Program
     /// of the product ships: transcribe.cpp with Parakeet Ultra, except in the Windows build, which
     /// has no transcribe.cpp runtime yet.
     /// </summary>
-    private static bool UsesTranscribeCpp() =>
-        (Environment.GetEnvironmentVariable("OPENRAMBLE_ASR_ENGINE") ?? DefaultEngine) == "transcribe-cpp";
+    private static string Engine() => Environment.GetEnvironmentVariable("OPENRAMBLE_ASR_ENGINE") ?? DefaultEngine;
+
+    /// <summary>Both GGUF engines run the same Parakeet Ultra file.</summary>
+    private static bool UsesUltra() => Engine() is "ore" or "transcribe-cpp";
 
 #if WINDOWS
     private const string DefaultEngine = "sherpa-onnx";
 #else
-    private const string DefaultEngine = "transcribe-cpp";
+    private const string DefaultEngine = "ore";
 #endif
 
     private static (ModelStore Store, ModelInstallLayout Layout, ModelManifest Manifest) MakeStore()
     {
-        ModelManifest manifest = UsesTranscribeCpp() ? ModelManifest.BundledUltra() : ModelManifest.Bundled();
+        ModelManifest manifest = UsesUltra() ? ModelManifest.BundledUltra() : ModelManifest.Bundled();
         var layout = new ModelInstallLayout(manifest, ModelsRoot());
         var store = new ModelStore(manifest, layout, new HttpClientModelDownloader());
         return (store, layout, manifest);
@@ -359,13 +361,19 @@ internal static class Program
             engineDirectory = layout.EngineDirectory;
         }
 
-        _ = Choice("OPENRAMBLE_ASR_ENGINE", "transcribe-cpp", "sherpa-onnx");
-        bool transcribeCpp = UsesTranscribeCpp();
+        _ = Choice("OPENRAMBLE_ASR_ENGINE", "ore", "transcribe-cpp", "sherpa-onnx");
+        string engine = Engine();
 
         // The thread count is not repeated as a number here: the default lives in the adapter,
         // and the bench must measure exactly what the product ships. The variable only
         // overrides it.
-        int threads = transcribeCpp ? TranscribeCppAdapter.DefaultThreadCount : SherpaOnnxAdapter.DefaultNumThreads;
+        int threads = engine switch
+        {
+            // Zero is the engine's own choice: the processors, at most four.
+            "ore" => 0,
+            "transcribe-cpp" => TranscribeCppAdapter.DefaultThreadCount,
+            _ => SherpaOnnxAdapter.DefaultNumThreads,
+        };
         if (Environment.GetEnvironmentVariable("OPENRAMBLE_ASR_THREADS") is { } rawThreads)
         {
             if (!int.TryParse(rawThreads, CultureInfo.InvariantCulture, out threads) || threads <= 0)
@@ -378,7 +386,12 @@ internal static class Program
         }
 
         IASREngineAdapting adapter;
-        if (transcribeCpp)
+        if (engine == "ore")
+        {
+            Console.WriteLine($"Engine: ore {OreAdapter.RuntimeVersion} ({OreAdapter.ProcessorKernels})");
+            adapter = new OreAdapter(threads);
+        }
+        else if (engine == "transcribe-cpp")
         {
             Console.WriteLine($"Engine: transcribe.cpp {TranscribeCppAdapter.RuntimeVersion}");
             adapter = new TranscribeCppAdapter(threads);

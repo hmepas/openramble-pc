@@ -183,8 +183,17 @@ public static class CommandLineTool
                             speakers = await diarizer.Diarize(samples, cancellationToken: cancellationToken).ConfigureAwait(false);
                             if (embedder is not null)
                             {
-                                speakerNames = await SpeakerNames(samples, speakers, voiceprints, embedder.Embed, cancellationToken)
-                                    .ConfigureAwait(false);
+                                // Names are a refinement: a voice that cannot be embedded leaves
+                                // the speakers as "Speaker N" rather than failing the file.
+                                try
+                                {
+                                    speakerNames = await SpeakerNames(samples, speakers, voiceprints, embedder.Embed, cancellationToken)
+                                        .ConfigureAwait(false);
+                                }
+                                catch (Exception error) when (error is not OperationCanceledException)
+                                {
+                                    Diagnostic($"Couldn't match saved voices: {error.Message}");
+                                }
                             }
                         }
 

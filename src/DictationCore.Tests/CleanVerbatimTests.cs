@@ -66,19 +66,19 @@ public sealed class CleanVerbatimTests
             "Мы думаем, что надо подождать.",
             CleanVerbatim.Clean("Мы думаем, ээ, что надо подождать."));
         Assert.Equal("The build failed.", CleanVerbatim.Clean("The build, uh, failed."));
-        Assert.Equal("Ну, Sentry упал.", CleanVerbatim.Clean("Ну, э, Sentry, э, упал."));
+        Assert.Equal("Sentry упал.", CleanVerbatim.Clean("Ну, э, Sentry, э, упал."));
         Assert.Equal(
             "Thanks, John, see you tomorrow.",
             CleanVerbatim.Clean("Thanks, John, um, see you tomorrow."));
         Assert.Equal("Okay, Mike, I will check.", CleanVerbatim.Clean("Okay, Mike, um, I will check."));
         Assert.Equal("Hi, Anna, quick question.", CleanVerbatim.Clean("Hi, Anna, um, quick question."));
         Assert.Equal("No, no, that's wrong.", CleanVerbatim.Clean("No, no, um, that's wrong."));
-        Assert.Equal("Well, actually, I think so.", CleanVerbatim.Clean("Well, actually, um, I think so."));
+        Assert.Equal("Actually, I think so.", CleanVerbatim.Clean("Well, actually, um, I think so."));
         Assert.Equal("Да, конечно, сделаю.", CleanVerbatim.Clean("Да, конечно, э, сделаю."));
         // After an opening word, a word that starts the clause takes no comma.
-        Assert.Equal("Okay, this looks good.", CleanVerbatim.Clean("Okay, this, uh, looks good."));
+        Assert.Equal("This looks good.", CleanVerbatim.Clean("Okay, this, uh, looks good."));
         Assert.Equal("Yes, it works now.", CleanVerbatim.Clean("Yes, it, um, works now."));
-        Assert.Equal("Ну, это работает.", CleanVerbatim.Clean("Ну, это, э, работает."));
+        Assert.Equal("Это работает.", CleanVerbatim.Clean("Ну, это, э, работает."));
         Assert.Equal("Yes, rename it to FooBar.", CleanVerbatim.Clean("Yes, rename, um, it to FooBar."));
         // "Thanks for", "Sorry for", "Спасибо за" are one phrase.
         Assert.Equal("Thanks for the quick reply.", CleanVerbatim.Clean("Thanks, um, for the quick reply."));
@@ -87,7 +87,7 @@ public sealed class CleanVerbatimTests
         Assert.Equal(
             "Okay, thanks for the quick reply.",
             CleanVerbatim.Clean("Okay, thanks, uh, for the quick reply."));
-        Assert.Equal("Well, the build failed.", CleanVerbatim.Clean("Well, um, the build failed."));
+        Assert.Equal("The build failed.", CleanVerbatim.Clean("Well, um, the build failed."));
         Assert.Equal(
             "We should ship and celebrate.",
             CleanVerbatim.Clean("We should, um, ship and celebrate."));
@@ -242,7 +242,7 @@ public sealed class CleanVerbatimTests
             "Stell die Config um, that should fix it.",
             CleanVerbatim.Clean("Stell die Config um, that should fix it."));
         Assert.Equal("And I think that works.", CleanVerbatim.Clean("And I um, think that works."));
-        Assert.Equal("So I'm not sure about that.", CleanVerbatim.Clean("So I'm um, not sure about that."));
+        Assert.Equal("I'm not sure about that.", CleanVerbatim.Clean("So I'm um, not sure about that."));
         Assert.Equal(
             "I think I'll call you tomorrow.",
             CleanVerbatim.Clean("I think I'll um, call you tomorrow."));
@@ -904,8 +904,8 @@ public sealed class CleanVerbatimTests
             ("Hey team, um, quick update.", "Hey team, quick update."),
             ("However, um, the tests still fail.", "However, the tests still fail."),
             ("Кстати, ээ, я забыл ключи.", "Кстати, я забыл ключи."),
-            ("Well, basically, um, we ship it on Friday.", "Well, basically, we ship it on Friday."),
-            ("Ну, короче, э, давай завтра.", "Ну, короче, давай завтра."),
+            ("Well, basically, um, we ship it on Friday.", "Basically, we ship it on Friday."),
+            ("Ну, короче, э, давай завтра.", "Давай завтра."),
             ("Hi everyone, um, thanks for joining.", "Hi everyone, thanks for joining."),
             ("Привет, ребята, э, есть минутка?", "Привет, ребята, есть минутка?"),
             ("Dear John, um, thanks for the note.", "Dear John, thanks for the note."),
@@ -939,7 +939,7 @@ public sealed class CleanVerbatimTests
             ("Я отправил, ммм, отправил договор юристу.", "Я отправил договор юристу."),
             ("Не длиннее пятнадцати, ээ, пятнадцати секунд.", "Не длиннее пятнадцати секунд."),
             ("Сделай отдельный, э, отдельный endpoint.", "Сделай отдельный endpoint."),
-            ("So I, um, I think it's fine.", "So I think it's fine."),
+            ("So I, um, I think it's fine.", "I think it's fine."),
             ("It's a, um, an issue.", "It's an issue."),
             ("I gave it to the, to the team.", "I gave it to the team."),
             ("Between you and I, and I mean this, it's fine.", "Between you and I, and I mean this, it's fine."),
@@ -969,11 +969,11 @@ public sealed class CleanVerbatimTests
             ("На ревью три PR: от Лены, от Тимура, э, от Вадима.", "На ревью три PR: от Лены, от Тимура, от Вадима."),
             ("I booked the flights, uh, and Sam is handling the hotel.", "I booked the flights, and Sam is handling the hotel."),
             ("I like the red car, um, the one with stripes.", "I like the red car, the one with stripes."),
-            ("Okay, if it fails, um, we roll back.", "Okay, if it fails, we roll back."),
-            ("Okay, this, uh, looks good.", "Okay, this looks good."),
+            ("Okay, if it fails, um, we roll back.", "If it fails, we roll back."),
+            ("Okay, this, uh, looks good.", "This looks good."),
             ("I need, um, a new laptop, and a mouse.", "I need a new laptop, and a mouse."),
             ("Bring a tent, um, a warm jacket, and boots.", "Bring a tent, a warm jacket, and boots."),
-            ("В общем, ээ, всё готово.", "В общем, всё готово."),
+            ("В общем, ээ, всё готово.", "Всё готово."),
             ("Of course, um, we can do that.", "Of course, we can do that."),
             ("Мы, эм, честно говоря, не ожидали.", "Мы, честно говоря, не ожидали."),
             ("Это, э, может быть, лучший вариант.", "Это, может быть, лучший вариант."),
@@ -1036,6 +1036,97 @@ public sealed class CleanVerbatimTests
     }
 
     /// <summary>
+    /// Hedges the speaker did not mean go, as hesitations do: "like",
+    /// "you know", "I mean", "kind of", a sentence-opening "So", "Okay",
+    /// "Oh" or "Well", and the Russian "ну", "типа", "как бы", "в общем",
+    /// "короче" where commas set them apart.
+    /// </summary>
+    [Theory]
+    [InlineData("It was, like, really slow when I opened the dashboard.", "It was really slow when I opened the dashboard.")]
+    [InlineData("It was like really slow when I opened the dashboard.", "It was really slow when I opened the dashboard.")]
+    [InlineData("Like, I don't even know where to start.", "I don't even know where to start.")]
+    [InlineData("You know, we should ship this on Friday.", "We should ship this on Friday.")]
+    [InlineData("We should, you know, ship this on Friday.", "We should ship this on Friday.")]
+    [InlineData("I mean, the API works, but the docs are wrong.", "The API works, but the docs are wrong.")]
+    [InlineData("I like the idea, I mean, we'd just need legal to check it.", "I like the idea, we'd just need legal to check it.")]
+    [InlineData("I mean we could just order pizza for the team.", "We could just order pizza for the team.")]
+    [InlineData("The migration is, kind of, broken right now.", "The migration is broken right now.")]
+    [InlineData("So, I need you to rename the billing module.", "I need you to rename the billing module.")]
+    [InlineData("So I need you to rename the billing module.", "I need you to rename the billing module.")]
+    [InlineData("Okay, so the problem is in the auth middleware.", "The problem is in the auth middleware.")]
+    [InlineData("OK, so the plan for Saturday is brunch at 11.", "The plan for Saturday is brunch at 11.")]
+    [InlineData("Okay, the migration ran but the old column is still there.", "The migration ran but the old column is still there.")]
+    [InlineData("Oh, and also update the changelog.", "And also update the changelog.")]
+    [InlineData("Well, I think we should wait for the review.", "I think we should wait for the review.")]
+    [InlineData("Ну, я думаю, что надо подождать до пятницы.", "Я думаю, что надо подождать до пятницы.")]
+    [InlineData("Это, типа, очень медленно работает.", "Это очень медленно работает.")]
+    [InlineData("Короче, сервер упал ночью.", "Сервер упал ночью.")]
+    [InlineData("Я, как бы, не против.", "Я не против.")]
+    [InlineData("В общем, давайте перенесём релиз.", "Давайте перенесём релиз.")]
+    [InlineData("Мы тут, в общем, собираемся на дачу. Мы, ну, поедем в субботу.", "Мы тут собираемся на дачу. Мы поедем в субботу.")]
+    public void TestHedgesThatWereNotMeantGo(string input, string expected)
+    {
+        Assert.Equal(expected, CleanVerbatim.Clean(input));
+        Assert.Equal(expected, CleanVerbatim.Clean(expected));
+    }
+
+    /// <summary>
+    /// A word that might be meant stays: the verb, the comparison, the
+    /// approximation, the correction, the noun, the conclusion, the answer.
+    /// </summary>
+    [Theory]
+    [InlineData("I like the new design. It looks like rain. He was like, no way.")]
+    [InlineData("The build takes like 10 minutes and it took, like, 10 minutes today.")]
+    [InlineData("If you know the answer, send it to me. Do you know where the keys are?")]
+    [InlineData("Let's meet on Tuesday, I mean Wednesday, at three.")]
+    [InlineData("Grab the red one, I mean, the blue one.")]
+    [InlineData("Send it Tuesday. I mean, Wednesday.")]
+    [InlineData("It's a kind of bird. That kind of thing. What sort of fix? It's kind of you to help.")]
+    [InlineData("I'm kind of nervous about it, and I sort of fixed the login page.")]
+    [InlineData("So it is likely that the notation was added as a label.")]
+    [InlineData("So far the results look good. So that's settled. Well done on the launch.")]
+    [InlineData("Okay. Okay, thanks, I'll merge it once the checks go green. Is that okay?")]
+    [InlineData("Oh, no, the build broke. Oh, my god.")]
+    [InlineData("Ну, конечно, сервер упал именно в пятницу.")]
+    [InlineData("Есть два типа ошибок. Сделай текст короче, пожалуйста. Как бы нам не опоздать.")]
+    [InlineData("Это в общем и целом готово.")]
+    public void TestHedgesThatMightBeMeantStay(string text)
+    {
+        Assert.Equal(text, CleanVerbatim.Clean(text));
+    }
+
+    /// <summary>
+    /// A phrase said twice while the speaker restarts keeps one copy, with a
+    /// comma between the copies or none.
+    /// </summary>
+    [Theory]
+    [InlineData("I think we, we should roll back the release.", "I think we should roll back the release.")]
+    [InlineData("We need to, we need to finish the report today.", "We need to finish the report today.")]
+    [InlineData("We need to we need to finish the report today.", "We need to finish the report today.")]
+    [InlineData("I think the cache key is, the cache key is missing the locale.", "I think the cache key is missing the locale.")]
+    [InlineData("Can you can you check why the build is failing?", "Can you check why the build is failing?")]
+    [InlineData("So the main thing the main thing is that it works offline.", "So the main thing is that it works offline.")]
+    [InlineData("I'm not sure it's, like, I'm not sure it's worth it.", "I'm not sure it's worth it.")]
+    [InlineData("Мы решили мы решили переехать на Postgres.", "Мы решили переехать на Postgres.")]
+    public void TestRepeatedStartsKeepOneCopy(string input, string expected)
+    {
+        Assert.Equal(expected, CleanVerbatim.Clean(input));
+    }
+
+    /// <summary>A repeat on purpose stays.</summary>
+    [Theory]
+    [InlineData("We tried it again and again and it still crashes.")]
+    [InlineData("Back to back to back meetings all day.")]
+    [InlineData("Between you and I, and I mean this, it's fine.")]
+    [InlineData("You and I, I think, should talk.")]
+    [InlineData("Send it to New York New York by Friday.")]
+    [InlineData("Count one two one two three.")]
+    public void TestRepeatsOnPurposeStay(string text)
+    {
+        Assert.Equal(text, CleanVerbatim.Clean(text));
+    }
+
+    /// <summary>
     /// A conjunction or preposition opens a phrase of its own, so the word
     /// before it can close the phrase before: "shipped it and, um, it works"
     /// says "it" twice and means both. A phrase stopped on one is begun again
@@ -1047,7 +1138,7 @@ public sealed class CleanVerbatimTests
         (string, string)[] cases =
         [
             ("We shipped it and, um, it works.", "We shipped it and it works."),
-            ("So we, uh, shipped it and, um, it works.", "So we shipped it and it works."),
+            ("So we, uh, shipped it and, um, it works.", "We shipped it and it works."),
             ("We shipped it and uh, it works.", "We shipped it and it works."),
             ("We shipped it but, uh, it crashed on launch.", "We shipped it but it crashed on launch."),
             ("I tested it so, um, it should be fine.", "I tested it so it should be fine."),
@@ -1063,7 +1154,7 @@ public sealed class CleanVerbatimTests
             ("Позвони ему или, э, ему напишет Лена.", "Позвони ему или ему напишет Лена."),
             // Begun again from the sentence's start or a comma, it is a restart.
             ("I think that, um, I think we should wait.", "I think we should wait."),
-            ("Okay, I think that, um, I think we should wait.", "Okay, I think we should wait."),
+            ("Okay, I think that, um, I think we should wait.", "I think we should wait."),
             ("Let's meet at, uh, let's meet on Monday.", "Let's meet on Monday."),
         ];
         foreach ((string input, string expected) in cases)

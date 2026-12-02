@@ -235,12 +235,14 @@ public sealed class AppStateSpeakersTests : IDisposable
         MeetingRecordingMetadata stored = new MeetingStore(harness.Paths.Recordings()).Metadata(id)!;
         Assert.Equal(["Speaker 1", "Speaker 2"], stored.SpeakerEmbeddings.Keys.Order());
         Assert.Equal(boris, stored.SpeakerEmbeddings["Speaker 2"]);
+        Assert.Equal(SpeakerEmbedder.ModelId, stored.SpeakerEmbeddingModel);
         Assert.Empty(state.Voiceprints);
 
         state.RenameSpeaker(id, "Speaker 2", " Boris ");
 
         Voiceprint saved = Assert.Single(state.Voiceprints);
         Assert.Equal("Boris", saved.Name);
+        Assert.Equal(SpeakerEmbedder.ModelId, saved.Model);
         Assert.Equal([0f, 1f, 0f, 0f], saved.Embedding);
         Assert.Equal(1, saved.SampleCount);
         Assert.Equal(state.Voiceprints, new VoiceprintStore(VoiceprintsPath).Read().Voiceprints, new VoiceprintComparer());
@@ -298,6 +300,44 @@ public sealed class AppStateSpeakersTests : IDisposable
         state.DeleteAllVoiceprints();
         Assert.Empty(state.Voiceprints);
         Assert.Empty(new VoiceprintStore(VoiceprintsPath).Read().Voiceprints);
+    }
+
+    [Fact]
+    public async Task VoiceprintsOfAnotherModelAreDroppedOnceWithANotice()
+    {
+        DateTimeOffset then = DateTimeOffset.FromUnixTimeSeconds(1_700_000_000);
+        new VoiceprintStore(VoiceprintsPath).Save(
+        [
+            new Voiceprint(Guid.NewGuid(), "Anna", [1, 0], 3, then, null),
+            new Voiceprint(Guid.NewGuid(), "Boris", [0, 1], 1, then, SpeakerEmbedder.ModelId),
+        ]);
+
+        AppState state = await ReadyState();
+
+        Assert.Equal(["Boris"], state.Voiceprints.Select(voiceprint => voiceprint.Name));
+        Assert.Contains("previous speaker model", state.VoiceprintsNotice, StringComparison.Ordinal);
+        Assert.Null(state.VoiceprintsProblem);
+        // Written back without them, so the notice comes once.
+        Assert.Equal(["Boris"], new VoiceprintStore(VoiceprintsPath).Read().Voiceprints.Select(voiceprint => voiceprint.Name));
+    }
+
+    [Fact]
+    public async Task VoicesKeptByAnotherModelAreNotRemembered()
+    {
+        DiarizeIntoTwo();
+        Voices([1, 0], [0, 1]);
+        harness.RecordingCompressor = new FakeCompressor(succeeds: false);
+        AppState state = await ReadyState();
+        Guid id = await RecordMeeting(state, compacts: false);
+        // As a recording identified before the model changed has them: no model named.
+        new MeetingStore(harness.Paths.Recordings()).Update(id, metadata => metadata.SpeakerEmbeddingModel = null);
+        state.ReloadRecordings();
+
+        state.RenameSpeaker(id, "Speaker 1", "Anna");
+
+        Assert.Equal("Anna", state.Recordings.Single().SpeakerNames["Speaker 1"]);
+        Assert.Empty(state.Voiceprints);
+        Assert.False(File.Exists(VoiceprintsPath));
     }
 
     [Fact]

@@ -137,9 +137,9 @@ public sealed class SettingsWindowTests : IDisposable
         var updated = new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);
         new VoiceprintStore(Path.Combine(harness.Paths.Support(), "voiceprints.json")).Save(
         [
-            new Voiceprint(Guid.NewGuid(), "Anna", [1, 0], 1, updated),
-            new Voiceprint(Guid.NewGuid(), "Boris", [0, 1], 3, updated),
-            new Voiceprint(Guid.NewGuid(), "Vera", [1, 1], 2, updated),
+            new Voiceprint(Guid.NewGuid(), "Anna", [1, 0], 1, updated, SpeakerEmbedder.ModelId),
+            new Voiceprint(Guid.NewGuid(), "Boris", [0, 1], 3, updated, SpeakerEmbedder.ModelId),
+            new Voiceprint(Guid.NewGuid(), "Vera", [1, 1], 2, updated, SpeakerEmbedder.ModelId),
         ]);
         AppState state = harness.MakeState();
         var window = new SettingsWindow(state);

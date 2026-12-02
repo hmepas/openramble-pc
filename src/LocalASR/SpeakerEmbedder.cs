@@ -32,6 +32,12 @@ public sealed class SpeakerEmbedder : IDisposable
     /// <summary>At most this much of one speaker's audio is embedded.</summary>
     public const double MaximumSecondsPerSpeaker = 60;
 
+    /// <summary>
+    /// The model every embedding here comes from, by its manifest ID: stored with each voiceprint
+    /// and each recording's voices, so that one model's are never compared with another's.
+    /// </summary>
+    public static string ModelId { get; } = ModelManifest.BundledSpeakerEmbedding().ModelID;
+
     private readonly string embeddingModel;
     private readonly DictationPriority? priority;
     private readonly int numThreads;

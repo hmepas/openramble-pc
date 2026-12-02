@@ -53,6 +53,40 @@ public sealed partial class AppState
         voiceprints = loaded.Voiceprints;
         voiceprintsProblem = loaded.Problem;
         embedSpeakers = environment.EmbedSpeakers;
+        DropOtherModelsVoiceprints();
+    }
+
+    /// <summary>
+    /// Not <c>null</c> - voiceprints saved by an older speaker model were removed at start, and
+    /// this says so. Once: the file is rewritten without them.
+    /// </summary>
+    public string? VoiceprintsNotice { get; private set; }
+
+    /// <summary>
+    /// Voiceprints another embedding model made (the WeSpeaker ones, with no model ID) can never
+    /// match again, and no audio is kept to remake them, so they are removed rather than listed
+    /// as names that would silently never be recognised.
+    /// </summary>
+    private void DropOtherModelsVoiceprints()
+    {
+        if (voiceprintsProblem is not null || voiceprintStore is null) { return; }
+        Voiceprint[] kept = [.. voiceprints.Where(voiceprint => voiceprint.Model == SpeakerEmbedder.ModelId)];
+        int dropped = voiceprints.Count - kept.Length;
+        if (dropped == 0) { return; }
+        try
+        {
+            voiceprintStore.Save(kept);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            DiagnosticLog.EmitException("voiceprints.drop_failed", error);
+        }
+
+        voiceprints = kept;
+        VoiceprintsNotice = dropped == 1
+            ? "1 saved voiceprint was made by the previous speaker model and was removed. Identify speakers again and rename them to save it anew."
+            : $"{dropped} saved voiceprints were made by the previous speaker model and were removed. Identify speakers again and rename them to save them anew.";
+        DiagnosticLog.Emit("voiceprints.dropped", ("count", dropped));
     }
 
     /// <summary>Forget one saved voiceprint (upstream <c>deleteVoiceprint</c>).</summary>
@@ -65,8 +99,8 @@ public sealed partial class AppState
     /// <summary>Save or update <paramref name="name"/>'s voiceprint from one recording's speaker.</summary>
     private void RememberVoice(MeetingRecordingMetadata recording, string speakerId, string name)
     {
-        if (!recording.SpeakerEmbeddings.TryGetValue(speakerId, out float[]? embedding)) { return; }
-        UpdateVoiceprints(DictationCore.Voiceprints.Upsert(Voiceprints, name, embedding, DateTimeOffset.UtcNow));
+        if (recording.SpeakerEmbedding(speakerId, SpeakerEmbedder.ModelId) is not { } embedding) { return; }
+        UpdateVoiceprints(DictationCore.Voiceprints.Upsert(Voiceprints, name, embedding, SpeakerEmbedder.ModelId, DateTimeOffset.UtcNow));
     }
 
     /// <summary>The snippets' rule: a store that cannot be written is not written, and unsaved means unchanged.</summary>

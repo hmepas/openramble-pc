@@ -243,6 +243,19 @@ public sealed record MeetingRecordingMetadata : IJsonOnDeserialized
     [JsonConverter(typeof(VerbatimKeysConverter<float[]>))]
     public Dictionary<string, float[]> SpeakerEmbeddings { get; set; } = [];
 
+    /// <summary>
+    /// The ID of the embedding model that made <see cref="SpeakerEmbeddings"/>. Not upstream's:
+    /// this port changed its model, and <c>null</c> - a file from before - means the old one.
+    /// </summary>
+    public string? SpeakerEmbeddingModel { get; set; }
+
+    /// <summary>
+    /// One speaker's stored voice, only if <paramref name="model"/> made it: an embedding from
+    /// another model (or an older file) cannot be compared with this model's, so it is as good as none.
+    /// </summary>
+    public float[]? SpeakerEmbedding(string speakerId, string model) =>
+        SpeakerEmbeddingModel == model && SpeakerEmbeddings.TryGetValue(speakerId, out float[]? embedding) ? embedding : null;
+
     /// <summary>A new recording, stamped with the current schema version.</summary>
     public static MeetingRecordingMetadata Create(
         DateTimeOffset startedAt,
@@ -309,6 +322,7 @@ public sealed record MeetingRecordingMetadata : IJsonOnDeserialized
         && ImportLanguage == other.ImportLanguage
         && SpeakerNames.Count == other.SpeakerNames.Count
         && SpeakerNames.All(pair => other.SpeakerNames.TryGetValue(pair.Key, out string? name) && name == pair.Value)
+        && SpeakerEmbeddingModel == other.SpeakerEmbeddingModel
         && SpeakerEmbeddings.Count == other.SpeakerEmbeddings.Count
         && SpeakerEmbeddings.All(pair => other.SpeakerEmbeddings.TryGetValue(pair.Key, out float[]? embedding) && embedding.SequenceEqual(pair.Value));
 

@@ -41,8 +41,8 @@ public sealed class VoiceprintStoreTests : IDisposable
     [Fact]
     public void SavedVoiceprintsReadBackExactly()
     {
-        var anna = new Voiceprint(Guid.NewGuid(), "Anna", [0.6f, -0.8f, 1e-7f], 3, DateTimeOffset.FromUnixTimeSeconds(1_700_000_123));
-        var grisha = new Voiceprint(Guid.NewGuid(), "Grisha", [0f, 1f, 0f], 1, DateTimeOffset.FromUnixTimeSeconds(1_700_000_456));
+        var anna = new Voiceprint(Guid.NewGuid(), "Anna", [0.6f, -0.8f, 1e-7f], 3, DateTimeOffset.FromUnixTimeSeconds(1_700_000_123), "campplus");
+        var grisha = new Voiceprint(Guid.NewGuid(), "Grisha", [0f, 1f, 0f], 1, DateTimeOffset.FromUnixTimeSeconds(1_700_000_456), "campplus");
 
         store.Save([anna, grisha]);
         VoiceprintStore.Load loaded = store.Read();
@@ -56,10 +56,29 @@ public sealed class VoiceprintStoreTests : IDisposable
             Assert.Equal(expected.Embedding, actual.Embedding);
             Assert.Equal(expected.SampleCount, actual.SampleCount);
             Assert.Equal(expected.UpdatedAt, actual.UpdatedAt);
+            Assert.Equal("campplus", actual.Model);
         }
 
         Assert.Contains("\"version\":1", File.ReadAllText(path), StringComparison.Ordinal);
+        Assert.Contains("\"model\":\"campplus\"", File.ReadAllText(path), StringComparison.Ordinal);
         Assert.False(File.Exists(path + ".new"));
+    }
+
+    /// <summary>A file from before the model was recorded (WeSpeaker's) reads, with no model.</summary>
+    [Fact]
+    public void AVoiceprintSavedWithoutAModelReadsAsNoModel()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(
+            path,
+            """{"version":1,"items":[{"id":"00000000-0000-0000-0000-000000000001","name":"Anna","embedding":[0.6,-0.8],"sampleCount":2,"updatedAt":"2023-11-14T22:13:20+00:00"}]}""");
+
+        VoiceprintStore.Load loaded = store.Read();
+
+        Assert.Null(loaded.Problem);
+        Voiceprint anna = Assert.Single(loaded.Voiceprints);
+        Assert.Equal("Anna", anna.Name);
+        Assert.Null(anna.Model);
     }
 
     [Theory]
@@ -108,7 +127,7 @@ public sealed class VoiceprintStoreTests : IDisposable
     [Fact]
     public void ReadingOnlyGivesTheSavedVoiceprints()
     {
-        var anna = new Voiceprint(Guid.NewGuid(), "Anna", [0.6f, -0.8f], 2, DateTimeOffset.FromUnixTimeSeconds(1_700_000_123));
+        var anna = new Voiceprint(Guid.NewGuid(), "Anna", [0.6f, -0.8f], 2, DateTimeOffset.FromUnixTimeSeconds(1_700_000_123), "campplus");
         store.Save([anna]);
 
         Assert.Equal("Anna", Assert.Single(store.ReadOnly()).Name);

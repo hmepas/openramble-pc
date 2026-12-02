@@ -517,9 +517,9 @@ public sealed partial class SettingsWindow : Window, IDictationSink
 
     private void RenderVoiceprints()
     {
-        VoiceprintsProblem.Text = state.VoiceprintsProblem?.Message ?? string.Empty;
+        VoiceprintsProblem.Text = state.VoiceprintsProblem?.Message ?? state.VoiceprintsNotice ?? string.Empty;
         VoiceprintsProblem.Foreground = StatusBrushes.Attention;
-        VoiceprintsProblem.IsVisible = state.VoiceprintsProblem is not null;
+        VoiceprintsProblem.IsVisible = VoiceprintsProblem.Text.Length > 0;
 
         IReadOnlyList<Voiceprint> voiceprints = state.Voiceprints;
         if (voiceprints.Count == 0) { confirmingDeleteAllVoiceprints = false; }

@@ -245,6 +245,29 @@ public sealed class MeetingRecordingCodableTests
             """{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","startedAt":"2025-09-03T11:46:40Z"}""").SpeakerEmbeddings);
     }
 
+    /// <summary>
+    /// The model that made the voices round-trips; voices from another model, or from a file
+    /// that names none (the old WeSpeaker ones), are as good as none.
+    /// </summary>
+    [Fact]
+    public void SpeakerEmbeddingsCountOnlyForTheModelThatMadeThem()
+    {
+        MeetingRecordingMetadata heard = Sample();
+        heard.SpeakerEmbeddings = new Dictionary<string, float[]> { ["Speaker 1"] = [0.6f, -0.8f] };
+        heard.SpeakerEmbeddingModel = "campplus";
+        MeetingRecordingMetadata decoded = MeetingRecordingCoding.Decode<MeetingRecordingMetadata>(MeetingRecordingCoding.Encode(heard));
+        Assert.Equal(heard, decoded);
+        Assert.Equal("campplus", decoded.SpeakerEmbeddingModel);
+        Assert.Equal([0.6f, -0.8f], decoded.SpeakerEmbedding("Speaker 1", "campplus")!);
+        Assert.Null(decoded.SpeakerEmbedding("Speaker 2", "campplus"));
+        Assert.Null(decoded.SpeakerEmbedding("Speaker 1", "another"));
+
+        MeetingRecordingMetadata old = Decode<MeetingRecordingMetadata>(
+            """{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","startedAt":"2025-09-03T11:46:40Z","speakerEmbeddings":{"Speaker 1":[0.6,-0.8]}}""");
+        Assert.Null(old.SpeakerEmbeddingModel);
+        Assert.Null(old.SpeakerEmbedding("Speaker 1", "campplus"));
+    }
+
     /// <summary>Upstream throws on a missing id; so does this, and the store skips the file.</summary>
     [Fact]
     public void AFileWithoutAnIdIsRejected()

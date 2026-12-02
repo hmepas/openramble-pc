@@ -570,7 +570,12 @@ public sealed class LibraryWindowTests : IDisposable
     /// An imported interview with its words, a real two-channel WAV (the microphone's channel
     /// carries the file) and, when asked, diarized labels and names.
     /// </summary>
-    private Guid SeedInterview(bool labelled, Dictionary<string, string>? names = null, Dictionary<string, float[]>? voices = null)
+    /// <param name="voiceModel">The model the voices are from; <c>null</c> - an old file's, which names none.</param>
+    private Guid SeedInterview(
+        bool labelled,
+        Dictionary<string, string>? names = null,
+        Dictionary<string, float[]>? voices = null,
+        string? voiceModel = null)
     {
         var store = new MeetingStore(harness.Paths.Recordings(), harness.RecordingTrasher);
         MeetingRecordingMetadata recording = MeetingRecordingMetadata.Create(
@@ -583,6 +588,7 @@ public sealed class LibraryWindowTests : IDisposable
             importLanguage: RecordingImportLanguage.Automatic);
         foreach ((string speaker, string name) in names ?? []) { recording.SpeakerNames[speaker] = name; }
         foreach ((string speaker, float[] voice) in voices ?? []) { recording.SpeakerEmbeddings[speaker] = voice; }
+        recording.SpeakerEmbeddingModel = voiceModel;
         store.Write(recording);
         var writer = new MeetingWriter(store.Directory(recording.Id));
         writer.Open();
@@ -694,7 +700,10 @@ public sealed class LibraryWindowTests : IDisposable
     [AvaloniaFact]
     public void RenamingASpeakerWithAVoiceOffersToRememberIt()
     {
-        Guid id = SeedInterview(labelled: true, voices: new Dictionary<string, float[]> { ["Speaker 2"] = [0, 1, 0] });
+        Guid id = SeedInterview(
+            labelled: true,
+            voices: new Dictionary<string, float[]> { ["Speaker 2"] = [0, 1, 0] },
+            voiceModel: SpeakerEmbedder.ModelId);
         AppState state = harness.MakeState();
         Open(state);
         RecordingDetailView detail = OpenRecording("Interview");
@@ -729,6 +738,26 @@ public sealed class LibraryWindowTests : IDisposable
         Press(Key.Enter, PhysicalKey.Enter);
         Assert.Equal("Boris", state.Recordings.First(stored => stored.Id == id).SpeakerNames["Speaker 2"]);
         Assert.Equal(["Boris"], state.Voiceprints.Select(voiceprint => voiceprint.Name));
+    }
+
+    /// <summary>
+    /// A voice kept by the previous speaker model (a file that names no model) cannot become a
+    /// voiceprint: no check box, until Identify Speakers runs again.
+    /// </summary>
+    [AvaloniaFact]
+    public void AVoiceFromTheOldModelIsNotOfferedToRemember()
+    {
+        Guid id = SeedInterview(labelled: true, voices: new Dictionary<string, float[]> { ["Speaker 2"] = [0, 1, 0] });
+        AppState state = harness.MakeState();
+        Open(state);
+        RecordingDetailView detail = OpenRecording("Interview");
+
+        Click(ButtonNamed(detail, "Rename Speaker 2"));
+        Assert.Null(RememberVoiceOf(detail));
+        Type("Grisha");
+        Press(Key.Enter, PhysicalKey.Enter);
+        Assert.Equal("Grisha", state.Recordings.First(stored => stored.Id == id).SpeakerNames["Speaker 2"]);
+        Assert.Empty(state.Voiceprints);
     }
 
     [AvaloniaFact]

@@ -273,10 +273,11 @@ public sealed partial class AppState
 
             // Upstream: the voices are kept for a later "remember", and a remembered voice names
             // its speaker unless the person already did.
-            IReadOnlyDictionary<string, string> matched = DictationCore.Voiceprints.Match(embeddings, Voiceprints);
+            IReadOnlyDictionary<string, string> matched = DictationCore.Voiceprints.Match(embeddings, SpeakerEmbedder.ModelId, Voiceprints);
             store.Update(id, metadata =>
             {
                 metadata.SpeakerEmbeddings = embeddings;
+                metadata.SpeakerEmbeddingModel = SpeakerEmbedder.ModelId;
                 foreach ((string speakerId, string name) in matched) { metadata.SpeakerNames.TryAdd(speakerId, name); }
             });
             ReloadRecordings();

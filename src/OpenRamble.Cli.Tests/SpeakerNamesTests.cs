@@ -8,7 +8,7 @@ public sealed class SpeakerNamesTests
     private static readonly SpeakerTurn[] Turns = [new(0, 2, 0), new(2, 4, 1), new(4, 6, 2)];
 
     private static Voiceprint Print(string name, params float[] embedding) =>
-        new(Guid.NewGuid(), name, embedding, 1, DateTimeOffset.UnixEpoch);
+        new(Guid.NewGuid(), name, embedding, 1, DateTimeOffset.UnixEpoch, LocalASR.SpeakerEmbedder.ModelId);
 
     [Fact]
     public async Task MatchedSpeakersAreNamedAndTheRestLeftOut()

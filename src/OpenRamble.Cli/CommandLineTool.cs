@@ -357,6 +357,7 @@ public static class CommandLineTool
         IReadOnlyDictionary<int, float[]> embeddings = await embed(samples, turns, cancellationToken).ConfigureAwait(false);
         return Voiceprints.Match(
             embeddings.ToDictionary(pair => SpeakerAttribution.SpeakerId(pair.Key), pair => pair.Value, StringComparer.Ordinal),
+            SpeakerEmbedder.ModelId,
             voiceprints);
     }
 

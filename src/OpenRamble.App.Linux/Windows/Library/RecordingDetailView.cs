@@ -1028,8 +1028,11 @@ public sealed class RecordingDetailView : UserControl
         if (speakerRename.FocusLeft(elsewhereInWindow)) { SaveSpeaker(); }
     }
 
-    /// <summary>The recording kept this speaker's voice, so naming them can remember it.</summary>
-    private bool CanRememberVoice(string speakerId) => recording?.SpeakerEmbeddings.ContainsKey(speakerId) == true;
+    /// <summary>
+    /// The recording kept this speaker's voice, from the current model, so naming them can
+    /// remember it. One from an older model needs Identify Speakers again.
+    /// </summary>
+    private bool CanRememberVoice(string speakerId) => recording?.SpeakerEmbedding(speakerId, SpeakerEmbedder.ModelId) is not null;
 
     private void SaveSpeaker()
     {

@@ -5,7 +5,13 @@ namespace DictationCore;
 /// the person chose for that speaker (upstream <c>Voiceprint</c>).
 /// </summary>
 /// <remarks>Kept strictly on this device and never logged, uploaded or shared.</remarks>
-public sealed record Voiceprint(Guid Id, string Name, float[] Embedding, int SampleCount, DateTimeOffset UpdatedAt);
+/// <param name="Model">
+/// The ID of the embedding model that made <paramref name="Embedding"/>; <c>null</c> in files
+/// written before it was recorded (the WeSpeaker model). Two models' embeddings live in
+/// different spaces, so a voiceprint is only ever compared with or blended into embeddings of
+/// its own model. Upstream has no such field: it never changed its model.
+/// </param>
+public sealed record Voiceprint(Guid Id, string Name, float[] Embedding, int SampleCount, DateTimeOffset UpdatedAt, string? Model);
 
 /// <summary>
 /// The pure half of upstream's Voiceprints: vector arithmetic, enrollment and matching. No model,
@@ -21,21 +27,20 @@ public static class Voiceprints
 {
     /// <summary>
     /// Cosine similarity a speaker's centroid needs to take a saved voiceprint's name
-    /// (upstream <c>defaultVoiceprintThreshold</c>).
+    /// (upstream <c>defaultVoiceprintThreshold</c>, 0.62, which was for WeSpeaker ResNet34-LM).
     /// </summary>
     /// <remarks>
-    /// Upstream's value is for the same network (WeSpeaker ResNet34-LM) over 10 s windows, and it
-    /// holds for <c>SpeakerEmbedder</c>'s centroids too. On FLEURS dev, one embedding per clip
-    /// (FLEURS names no speakers, so a man and a woman stand in for "certainly two people", and
-    /// the two halves of one clip for "certainly one"): different people scored 0.12 on average
-    /// and at most 0.60 in en_us (36,505 pairs), 0.30 on average with 99% under 0.51 in ru_ru
-    /// (31,059 pairs, 0.08% at or above 0.62); halves of 3-5 s scored 0.74 / 0.78 on average,
-    /// 90% / 94% of them at or above 0.62. All clip pairs together fall into two humps with the
-    /// valley at 0.35-0.5, the upper hump (one reader's many clips) centred near 0.75. A
-    /// centroid over a whole meeting's turns is steadier than a 3 s half, so misses are rarer
-    /// in use than here.
+    /// Measured for this port's 3D-Speaker CAM++ on <c>SpeakerEmbedder</c>'s centroids, each
+    /// person's speech cut into disjoint parts of 7-120 s. A real 8-minute Russian call of three
+    /// men, diarized by <c>SpeakerDiarizer</c>: one man's parts scored 0.81-0.98 (12 pairs),
+    /// different men's 0.15-0.65 (39 pairs; the same line and room lift these). FLEURS dev
+    /// readers (grouped by another network, as FLEURS names none), parts of up to six clips:
+    /// one reader's scored 0.84-0.98 (167 pairs), clearly different readers at most 0.38 (672
+    /// pairs). At 0.70 every same-person pair matched and no different-person pair did; 0.62
+    /// would have named one of the call's men as another. Less speech matches less often: parts
+    /// of one ~10 s clip matched 82% of the time, of two clips 98%.
     /// </remarks>
-    public const float DefaultThreshold = 0.62f;
+    public const float DefaultThreshold = 0.70f;
 
     /// <summary>The vector scaled to unit length; <c>null</c> for an empty, non-finite or zero one.</summary>
     public static float[]? L2Normalize(IReadOnlyList<float> vector)
@@ -75,9 +80,11 @@ public static class Voiceprints
     /// centroids to saved voiceprints, best similarity first. Each voiceprint names at most one
     /// speaker per recording, so two people are never both given one name.
     /// </summary>
+    /// <param name="model">The embedding model the centroids came from; voiceprints of any other are skipped.</param>
     /// <returns>Speaker ID to name, for the speakers that matched.</returns>
     public static IReadOnlyDictionary<string, string> Match(
         IReadOnlyDictionary<string, float[]> centroids,
+        string model,
         IReadOnlyList<Voiceprint> voiceprints,
         float threshold = DefaultThreshold)
     {
@@ -87,6 +94,7 @@ public static class Voiceprints
         var candidates =
             from centroid in centroids
             from voiceprint in voiceprints
+            where voiceprint.Model == model
             let similarity = CosineSimilarity(centroid.Value, voiceprint.Embedding)
             where similarity >= threshold
             orderby similarity descending, centroid.Key, voiceprint.Name
@@ -107,10 +115,13 @@ public static class Voiceprints
     /// already saved (case-insensitively), its weighted running centroid with one more sample.
     /// The list comes back sorted by name. A blank name or an unusable embedding changes nothing.
     /// </summary>
+    /// <param name="model">The embedding model <paramref name="embedding"/> came from. A saved
+    /// voiceprint of the name from another model is never blended with it but replaced, keeping its ID.</param>
     public static IReadOnlyList<Voiceprint> Upsert(
         IReadOnlyList<Voiceprint> existing,
         string name,
         IReadOnlyList<float> embedding,
+        string model,
         DateTimeOffset now)
     {
         string cleanName = name.Trim();
@@ -118,9 +129,19 @@ public static class Voiceprints
 
         var updated = existing.ToList();
         int index = updated.FindIndex(voiceprint =>
-            string.Equals(voiceprint.Name, cleanName, StringComparison.CurrentCultureIgnoreCase)
-            && voiceprint.Embedding.Length == normalized.Length);
-        if (index >= 0)
+            string.Equals(voiceprint.Name, cleanName, StringComparison.CurrentCultureIgnoreCase));
+        if (index >= 0 && (updated[index].Model != model || updated[index].Embedding.Length != normalized.Length))
+        {
+            updated[index] = updated[index] with
+            {
+                Name = cleanName,
+                Embedding = normalized,
+                SampleCount = 1,
+                UpdatedAt = now,
+                Model = model,
+            };
+        }
+        else if (index >= 0)
         {
             Voiceprint previous = updated[index];
             float weight = Math.Max(1, previous.SampleCount);
@@ -135,7 +156,7 @@ public static class Voiceprints
         }
         else
         {
-            updated.Add(new Voiceprint(Guid.NewGuid(), cleanName, normalized, 1, now));
+            updated.Add(new Voiceprint(Guid.NewGuid(), cleanName, normalized, 1, now, model));
         }
 
         updated.Sort((left, right) => string.Compare(left.Name, right.Name, StringComparison.CurrentCultureIgnoreCase));

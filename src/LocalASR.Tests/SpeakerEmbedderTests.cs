@@ -55,8 +55,9 @@ public class SpeakerEmbedderTests
     /// <summary>
     /// A voiceprint taken from one FLEURS clip names the same reader in another clip (a different
     /// sentence) and not a second reader heard in the same recording. FLEURS names no speakers:
-    /// the pair is the closest same-gender pair of different sentences in en_us dev (0.96, where
-    /// no man and woman there score above 0.60), the stranger a woman's clip.
+    /// the pair is a woman's two sentences in en_us dev that both CAM++ (0.94) and 3D-Speaker's
+    /// ERes2NetV2 (0.95) put closest, where no man and woman there score above 0.30 with CAM++;
+    /// the stranger a man's clip.
     /// </summary>
     [FleursSpeakersFact]
     public async Task AVoiceprintRecognisesTheSameReaderInAnotherClipAndNotSomeoneElse()
@@ -68,7 +69,7 @@ public class SpeakerEmbedderTests
         using var embedder = new SpeakerEmbedder(DiarizationModelFactAttribute.Embedding!);
 
         float[] voice = Assert.IsType<float[]>(await embedder.EmbedWhole(enrolled));
-        IReadOnlyList<Voiceprint> saved = Voiceprints.Upsert([], "Reader", voice, DateTimeOffset.UtcNow);
+        IReadOnlyList<Voiceprint> saved = Voiceprints.Upsert([], "Reader", voice, SpeakerEmbedder.ModelId, DateTimeOffset.UtcNow);
 
         // One recording, two people: the reader again, then the stranger.
         double split = again.Length / (double)Rate;
@@ -81,6 +82,7 @@ public class SpeakerEmbedderTests
         float other = Voiceprints.CosineSimilarity(voice, centroids[1]);
         IReadOnlyDictionary<string, string> matched = Voiceprints.Match(
             centroids.ToDictionary(pair => SpeakerAttribution.SpeakerId(pair.Key), pair => pair.Value),
+            SpeakerEmbedder.ModelId,
             saved);
         Assert.True(
             matched.Count == 1 && matched.GetValueOrDefault("Speaker 1") == "Reader",
@@ -96,9 +98,9 @@ public class SpeakerEmbedderTests
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class FleursSpeakersFactAttribute : FactAttribute
 {
-    public const string SameReaderFirst = "10511964668971448587.wav";
-    public const string SameReaderSecond = "7955601066139339429.wav";
-    public const string Stranger = "5613369741285388799.wav";
+    public const string SameReaderFirst = "277646268559846549.wav";
+    public const string SameReaderSecond = "89504047496701392.wav";
+    public const string Stranger = "10511964668971448587.wav";
 
     private static readonly string Folder = Path.Combine(
         Environment.GetEnvironmentVariable("OPENRAMBLE_FLEURS_DIR") is { Length: > 0 } configured

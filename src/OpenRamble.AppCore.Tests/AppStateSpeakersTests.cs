@@ -205,4 +205,126 @@ public sealed class AppStateSpeakersTests : IDisposable
         Assert.Empty(state.Recordings.Single().SpeakerNames);
         Assert.Empty(new MeetingStore(harness.Paths.Recordings()).Metadata(id)!.SpeakerNames);
     }
+
+    private string VoiceprintsPath => Path.Combine(harness.Paths.Support(), "voiceprints.json");
+
+    /// <summary>
+    /// Each speaker's fake voice, by speaker number, as the embedder answers. The state takes the
+    /// embedder once, so the answer changes underneath it.
+    /// </summary>
+    private void Voices(params float[][] bySpeaker)
+    {
+        voices = bySpeaker.Select((vector, speaker) => (vector, speaker)).ToDictionary(pair => pair.speaker, pair => pair.vector);
+        harness.EmbedSpeakers = (_, _, _) => Task.FromResult<IReadOnlyDictionary<int, float[]>>(voices);
+    }
+
+    private Dictionary<int, float[]> voices = [];
+
+    [Fact]
+    public async Task ARememberedVoiceNamesItsSpeakerTheNextTimeItIsHeard()
+    {
+        float[] anna = [1, 0, 0, 0];
+        float[] boris = [0, 2, 0, 0];
+        DiarizeIntoTwo();
+        Voices(anna, boris);
+        harness.RecordingCompressor = new FakeCompressor(succeeds: false);
+        AppState state = await ReadyState();
+        Guid id = await RecordMeeting(state, compacts: false);
+
+        // The voices are kept with the recording, by speaker ID, for a later "remember".
+        MeetingRecordingMetadata stored = new MeetingStore(harness.Paths.Recordings()).Metadata(id)!;
+        Assert.Equal(["Speaker 1", "Speaker 2"], stored.SpeakerEmbeddings.Keys.Order());
+        Assert.Equal(boris, stored.SpeakerEmbeddings["Speaker 2"]);
+        Assert.Empty(state.Voiceprints);
+
+        state.RenameSpeaker(id, "Speaker 2", " Boris ");
+
+        Voiceprint saved = Assert.Single(state.Voiceprints);
+        Assert.Equal("Boris", saved.Name);
+        Assert.Equal([0f, 1f, 0f, 0f], saved.Embedding);
+        Assert.Equal(1, saved.SampleCount);
+        Assert.Equal(state.Voiceprints, new VoiceprintStore(VoiceprintsPath).Read().Voiceprints, new VoiceprintComparer());
+
+        // The next run hears Boris first, slightly differently: he is named without being asked,
+        // and the other speaker is left alone.
+        state.RenameSpeaker(id, "Speaker 2", null);
+        Voices([0.1f, 1, 0, 0], anna);
+        Assert.True(await state.IdentifySpeakers(id, rerun: true), state.LastNotice?.Message);
+
+        Assert.Equal(new Dictionary<string, string> { ["Speaker 1"] = "Boris" }, state.Recordings.Single().SpeakerNames);
+        state.CopyTranscript(id);
+        Assert.Contains("Boris · 00:00:01", Assert.Single(harness.Clipboard.Copied), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ANameThePersonGaveIsNotReplacedByARememberedVoice()
+    {
+        DiarizeIntoTwo();
+        Voices([1, 0], [0, 1]);
+        harness.RecordingCompressor = new FakeCompressor(succeeds: false);
+        AppState state = await ReadyState();
+        Guid id = await RecordMeeting(state, compacts: false);
+        state.RenameSpeaker(id, "Speaker 1", "Anna");
+        state.RenameSpeaker(id, "Speaker 2", "Grisha", saveAsVoiceprint: false);
+
+        Assert.Equal(["Anna"], state.Voiceprints.Select(voiceprint => voiceprint.Name));
+
+        Voices([0, 1], [1, 0]);
+        Assert.True(await state.IdentifySpeakers(id, rerun: true));
+
+        // Speaker 2 now sounds like Anna, but the person called them Grisha.
+        Assert.Equal(
+            new Dictionary<string, string> { ["Speaker 1"] = "Anna", ["Speaker 2"] = "Grisha" },
+            state.Recordings.Single().SpeakerNames);
+    }
+
+    [Fact]
+    public async Task VoiceprintsAreDeletedOneByOneOrAllAtOnce()
+    {
+        DiarizeIntoTwo();
+        Voices([1, 0], [0, 1]);
+        AppState state = await ReadyState();
+        Guid id = await RecordMeeting(state);
+        state.RenameSpeaker(id, "Speaker 1", "Anna");
+        state.RenameSpeaker(id, "Speaker 2", "Boris");
+        // A speaker without a voice of its own (none was embedded) is renamed and nothing more.
+        state.RenameSpeaker(id, "Speaker 3", "Nobody");
+        Assert.Equal(["Anna", "Boris"], state.Voiceprints.Select(voiceprint => voiceprint.Name));
+
+        state.DeleteVoiceprint(state.Voiceprints[0].Id);
+        Assert.Equal(["Boris"], state.Voiceprints.Select(voiceprint => voiceprint.Name));
+        Assert.Equal(["Boris"], new VoiceprintStore(VoiceprintsPath).Read().Voiceprints.Select(voiceprint => voiceprint.Name));
+
+        state.DeleteAllVoiceprints();
+        Assert.Empty(state.Voiceprints);
+        Assert.Empty(new VoiceprintStore(VoiceprintsPath).Read().Voiceprints);
+    }
+
+    [Fact]
+    public async Task AnUnreadableVoiceprintFileIsSetAsideAndNeverWrittenOver()
+    {
+        Directory.CreateDirectory(harness.Paths.Support());
+        await File.WriteAllTextAsync(VoiceprintsPath, "{ not json");
+        DiarizeIntoTwo();
+        Voices([1, 0], [0, 1]);
+        AppState state = await ReadyState();
+        Assert.IsType<ReplacementsStore.Problem.Unreadable>(state.VoiceprintsProblem);
+        Guid id = await RecordMeeting(state);
+
+        state.RenameSpeaker(id, "Speaker 1", "Anna");
+
+        Assert.Equal("Anna", state.Recordings.Single().SpeakerNames["Speaker 1"]);
+        Assert.Empty(state.Voiceprints);
+        Assert.Equal("{ not json", await File.ReadAllTextAsync(VoiceprintsPath));
+        Assert.Equal(DictationNoticeKind.Warning, state.LastNotice?.Kind);
+    }
+
+    private sealed class VoiceprintComparer : IEqualityComparer<Voiceprint>
+    {
+        public bool Equals(Voiceprint? x, Voiceprint? y) =>
+            x is not null && y is not null && x.Id == y.Id && x.Name == y.Name && x.Embedding.SequenceEqual(y.Embedding)
+            && x.SampleCount == y.SampleCount && x.UpdatedAt == y.UpdatedAt;
+
+        public int GetHashCode(Voiceprint obj) => obj.Id.GetHashCode();
+    }
 }

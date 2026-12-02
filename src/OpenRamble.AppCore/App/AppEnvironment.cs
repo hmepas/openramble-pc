@@ -166,6 +166,12 @@ public sealed class AppEnvironment
     public Func<float[], CancellationToken, Task<IReadOnlyList<SpeakerTurn>>>? DiarizeSpeakers { get; init; }
 
     /// <summary>
+    /// Each diarized speaker's voice embedding, by zero-based speaker number. <c>null</c> -
+    /// <see cref="SpeakerEmbedder"/> over the installed embedding model; a test answers with vectors.
+    /// </summary>
+    public Func<float[], IReadOnlyList<SpeakerTurn>, CancellationToken, Task<IReadOnlyDictionary<int, float[]>>>? EmbedSpeakers { get; init; }
+
+    /// <summary>
     /// Builds the recorder for a meeting or voice note. <c>null</c> - no recording on this
     /// platform: <see cref="AppState.CanRecord"/> is false and the record actions do nothing.
     /// </summary>

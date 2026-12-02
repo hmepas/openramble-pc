@@ -222,6 +222,29 @@ public sealed class MeetingRecordingCodableTests
         Assert.Null(oldTranscript.Utterances[0].SpeakerId);
     }
 
+    /// <summary>
+    /// Speaker voices as upstream 0.47 writes them: <c>speakerEmbeddings</c>, keyed by speaker ID
+    /// as it is. Older files have none.
+    /// </summary>
+    [Fact]
+    public void SpeakerEmbeddingsRoundTripWithTheirKeysAsTheyAre()
+    {
+        MeetingRecordingMetadata heard = Sample();
+        heard.SpeakerEmbeddings = new Dictionary<string, float[]> { ["Speaker 1"] = [0.6f, -0.8f] };
+        string meta = Encoding.UTF8.GetString(MeetingRecordingCoding.Encode(heard));
+        Assert.Contains("\"speakerEmbeddings\"", meta, StringComparison.Ordinal);
+        Assert.Contains("\"Speaker 1\"", meta, StringComparison.Ordinal);
+        MeetingRecordingMetadata decoded = MeetingRecordingCoding.Decode<MeetingRecordingMetadata>(Encoding.UTF8.GetBytes(meta));
+        Assert.Equal(heard, decoded);
+        Assert.Equal([0.6f, -0.8f], decoded.SpeakerEmbeddings["Speaker 1"]);
+        Assert.NotEqual(Sample(), heard);
+
+        Assert.Empty(Decode<MeetingRecordingMetadata>(
+            """{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","startedAt":"2025-09-03T11:46:40Z","speakerEmbeddings":null}""").SpeakerEmbeddings);
+        Assert.Empty(Decode<MeetingRecordingMetadata>(
+            """{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","startedAt":"2025-09-03T11:46:40Z"}""").SpeakerEmbeddings);
+    }
+
     /// <summary>Upstream throws on a missing id; so does this, and the store skips the file.</summary>
     [Fact]
     public void AFileWithoutAnIdIsRejected()

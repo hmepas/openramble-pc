@@ -65,6 +65,59 @@ public static class MeetingTranscriptFormatter
         return string.Join("\n", lines) + "\n";
     }
 
+    /// <summary>
+    /// Structured Markdown for AI coding and writing agents: the recording's metadata, then the
+    /// speaker-labelled transcript (upstream <c>agentMarkdown</c>).
+    /// </summary>
+    /// <remarks>
+    /// Upstream also inserts the on-device summary and diarized speaker names; this port has
+    /// neither, so speakers are the channels' names and there is no summary section.
+    /// </remarks>
+    public static string AgentMarkdown(
+        MeetingRecordingMetadata metadata,
+        IEnumerable<MeetingUtterance> utterances,
+        IReadOnlyDictionary<MeetingChannel, string>? names = null)
+    {
+        string date = metadata.StartedAt.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        string heading = metadata.Title?.Trim() is { Length: > 0 } title ? title : $"Recording {date}";
+        string kind = metadata.CaptureKind == RecordingCaptureKind.Screen ? "Screen recording"
+            : metadata.IsImported ? "Imported audio"
+            : metadata.IsMeeting ? "Meeting"
+            : "Voice note";
+
+        List<MeetingUtterance> ordered = [.. Ordered(utterances)];
+        bool speakers = !metadata.IsImported;
+        List<string> lines =
+        [
+            $"# {heading}",
+            string.Empty,
+            $"- **ID:** `{metadata.Id}`",
+            $"- **Date:** {date}",
+            $"- **Duration:** {Timestamp(metadata.Duration)}",
+            $"- **Type:** {kind}",
+        ];
+        if (speakers && ordered.Count > 0)
+        {
+            lines.Add($"- **Speakers:** {string.Join(", ", ordered.Select(utterance => Name(utterance.Channel, names)).Distinct())}");
+        }
+
+        lines.AddRange([string.Empty, "## Transcript"]);
+        if (ordered.Count == 0)
+        {
+            lines.AddRange([string.Empty, "_No transcript available._"]);
+        }
+
+        foreach (MeetingUtterance utterance in ordered)
+        {
+            string line = speakers
+                ? $"**{Name(utterance.Channel, names)}** · {Timestamp(utterance.Start)}"
+                : $"**{Timestamp(utterance.Start)}**";
+            lines.AddRange([string.Empty, line, Body(utterance)]);
+        }
+
+        return string.Join("\n", lines) + "\n";
+    }
+
     /// <summary><c>hh:mm:ss</c>, always three fields, so a column of them lines up.</summary>
     public static string Timestamp(double seconds)
     {

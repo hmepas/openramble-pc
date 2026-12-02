@@ -298,6 +298,23 @@ public sealed partial class AppState
         }
     }
 
+    /// <summary>
+    /// The recording's metadata and speaker-labelled transcript as Markdown for an AI agent
+    /// (upstream <c>copyForAgent</c>). Host-only, like <see cref="CopyTranscript"/>.
+    /// </summary>
+    public void CopyForAgent(Guid id)
+    {
+        if (FindRecording(id) is not { } recording) { return; }
+        try
+        {
+            clipboard?.Copy(MeetingTranscriptFormatter.AgentMarkdown(recording, Transcript(id)));
+        }
+        catch (Exception error) when (error is InvalidOperationException or ExternalException)
+        {
+            Notify(new DictationNotice(DictationNoticeKind.Failure, "Couldn't copy for agent.", wordsDidNotLand: false));
+        }
+    }
+
     // MARK: - Managing recordings
 
     /// <summary>Retitle; a blank title means none.</summary>

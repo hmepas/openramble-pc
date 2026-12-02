@@ -7,7 +7,7 @@ using OpenRamble.AppCore;
 namespace OpenRamble.Cli;
 
 /// <summary>
-/// <c>openramble AUDIO_FILE...</c>: upstream's <c>apps/macos/OpenRambleCLI/main.swift</c>.
+/// <c>openramble AUDIO_FILE...</c> and <c>openramble meetings</c> (<see cref="MeetingsCommand"/>): upstream's <c>apps/macos/OpenRambleCLI/main.swift</c>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,16 +25,19 @@ public static class CommandLineTool
     internal const string Usage = """
         Usage: openramble AUDIO_FILE [--format txt|json|srt|vtt]
                openramble AUDIO_FILE... --output-dir DIRECTORY [--format FORMAT]
+               openramble meetings list [--json] [--limit N]
+               openramble meetings get <id|latest> [--format markdown|json|txt]
                openramble --check-model
 
         Uses the installed Parakeet model offline, even when the app is closed.
+        The `meetings` subcommand reads your local Library directly from disk, offline.
         Results go to stdout or separate files in --output-dir; progress goes to stderr.
         Existing output files are never overwritten. One failed input does not stop others.
         Long jobs yield while OpenRamble is dictating. Ctrl-C stops the job safely.
         WAV is read directly; other audio and video files need ffmpeg installed.
 
         Options:
-          --format FORMAT        txt (default), json, srt or vtt
+          --format FORMAT        txt (default), json, srt or vtt (markdown/json/txt for meetings get)
           --output-dir DIRECTORY write separate transcripts here
           --model-dir DIRECTORY  use a prepared folder containing the GGUF model
           --check-model          check model availability without loading it
@@ -44,6 +47,7 @@ public static class CommandLineTool
 
         Environment:
           OPENRAMBLE_MODELS_ROOT  model install root (the app's data folder by default)
+          OPENRAMBLE_SUPPORT_ROOT folder holding the app's data folder, for `meetings`
         """;
 
     /// <summary>
@@ -56,6 +60,11 @@ public static class CommandLineTool
     /// <summary>Run the tool to completion and return its exit code.</summary>
     public static int Run(IReadOnlyList<string> arguments)
     {
+        if (arguments.Count > 0 && arguments[0] == "meetings")
+        {
+            return MeetingsCommand.Run([.. arguments.Skip(1)]);
+        }
+
         Options options;
         try
         {

@@ -102,6 +102,7 @@ public sealed class RecordingDetailView : UserControl
     private readonly StackPanel healthStrip = new() { Spacing = 8, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
     private readonly MenuItem exportTranscript = new() { Header = "Export Transcript…" };
     private readonly MenuItem exportAudio = new() { Header = "Export Audio…" };
+    private readonly MenuItem copyForAgent = new() { Header = "Copy for Agent" };
     private readonly Button exportButton = new() { Classes = { "icon" }, Content = new LucideIcon { Data = ShareIcon }, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12, 0, 0, 0) };
     private readonly Grid transportBar = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,Auto,*,Auto"), Margin = new Thickness(36, 10) };
     private readonly Button playButton = new() { Classes = { "icon" }, Width = 40, Height = 40, Content = LibraryLook.Icon("IconPlay", 18) };
@@ -150,9 +151,13 @@ public sealed class RecordingDetailView : UserControl
         {
             if (recording is { } shown) { _ = RecordingExport.Audio(this, state, shown); }
         };
-        exportButton.Flyout = new MenuFlyout { Items = { exportTranscript, exportAudio } };
+        copyForAgent.Click += (_, _) =>
+        {
+            if (recording is { } shown) { state.CopyForAgent(shown.Id); }
+        };
+        exportButton.Flyout = new MenuFlyout { Items = { exportTranscript, exportAudio, copyForAgent } };
         AutomationProperties.SetName(exportButton, "Export");
-        ToolTip.SetTip(exportButton, "Export transcript or audio");
+        ToolTip.SetTip(exportButton, "Export transcript or audio, or copy for an agent");
         // The whole title line takes the double-click, not only the glyphs of the title.
         var naming = new Panel { Background = Brushes.Transparent };
         naming.DoubleTapped += (_, args) =>

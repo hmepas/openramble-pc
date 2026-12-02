@@ -72,6 +72,13 @@ public sealed class AppStateLibraryTests : IDisposable
         state.CopyTranscript(recording.Id);
         string copied = Assert.Single(harness.Clipboard.Copied);
         Assert.Equal("00:00:00\nPiece 1.", copied);
+        // For an agent: the same words under the recording's metadata, still without names.
+        state.CopyForAgent(recording.Id);
+        Assert.Equal(2, harness.Clipboard.Copied.Count);
+        Assert.Equal(
+            MeetingTranscriptFormatter.AgentMarkdown(state.Recordings.Single(), state.Transcript(recording.Id)),
+            harness.Clipboard.Copied[1]);
+        Assert.EndsWith("**00:00:00**\nPiece 1.\n", harness.Clipboard.Copied[1], StringComparison.Ordinal);
         // A finished import keeps the compact copy of its sound.
         await TestWait.For(
             "the compact archive",

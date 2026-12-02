@@ -188,6 +188,16 @@
                 </StackPanel>
               </local:BlockRow>
               <Border Classes="hairline" />
+              <local:BlockRow Title="Show live preview while dictating"
+                              Detail="Displays recognized words in the dictation panel as you speak.">
+                <StackPanel Classes="control">
+                  <Button Classes="quiet revert" x:Name="RevertLivePreview" Click="OnRevertLivePreview" />
+                  <ToggleSwitch x:Name="LivePreviewToggle"
+                                automation:AutomationProperties.Name="Show live preview while dictating"
+                                automation:AutomationProperties.HelpText="Displays recognized words in the dictation panel as you speak." />
+                </StackPanel>
+              </local:BlockRow>
+              <Border Classes="hairline" />
               <local:BlockRow Title="Dictation panel">
                 <StackPanel Classes="control">
                   <Button Classes="quiet revert" x:Name="RevertPlacement" Click="OnRevertPlacement" />

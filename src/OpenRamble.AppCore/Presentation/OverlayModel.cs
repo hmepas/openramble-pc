@@ -53,6 +53,9 @@ public sealed class OverlayModel
     private DictationNotice? notice;
     private EnginePreparationState? enginePreparation;
     private bool isWaitingForEngine;
+
+    /// <summary>Words recognized so far in the running take; cleared when it ends.</summary>
+    private string? livePreview;
     /// <summary>
     /// A session dismissal that arrived under a notice. The notice owns the panel until its
     /// timer decides; then the dismissal is honoured rather than the finished session revived.
@@ -263,7 +266,7 @@ public sealed class OverlayModel
         {
             lock (gate)
             {
-                return OverlayContent.Make(state, notice, ElapsedLocked(), enginePreparation, isWaitingForEngine, waiting, outcome, key);
+                return OverlayContent.Make(state, notice, ElapsedLocked(), enginePreparation, isWaitingForEngine, waiting, outcome, key, livePreview);
             }
         }
     }
@@ -292,6 +295,18 @@ public sealed class OverlayModel
             isWaitingForEngine = waiting;
         }
     }
+
+    /// <summary>The words recognized so far in the running take; <c>null</c> clears them.</summary>
+    public void SetLivePreview(string? text)
+    {
+        lock (gate)
+        {
+            livePreview = text?.Trim() is { Length: > 0 } trimmed ? trimmed : null;
+        }
+    }
+
+    /// <summary>The words recognized so far, as last set and still shown.</summary>
+    public string? LivePreview { get { lock (gate) { return livePreview; } } }
 
     /// <summary>
     /// What the recognition engine is doing, pushed in by whoever manages its residency.
@@ -328,6 +343,9 @@ public sealed class OverlayModel
             // take is not waiting for anything yet.
             dismissalDeferred = false;
             if (newState != DictationState.Transcribing) { isWaitingForEngine = false; }
+            // Only a take that is listening or being written down has words so far; a new one
+            // starts without the last one's.
+            if (newState is not (DictationState.Listening or DictationState.Transcribing)) { livePreview = null; }
             // A take in progress is the news; how the last one ended is not.
             if (newState is not (DictationState.Idle or DictationState.Inserting)) { ClearOutcomeLocked(); }
 
@@ -432,6 +450,7 @@ public sealed class OverlayModel
         // live animated work after the window was gone.
         state = DictationState.Idle;
         isWaitingForEngine = false;
+        livePreview = null;
         CancelAutoHideLocked();
         bool? change = SetVisibleLocked(RestsVisibleLocked);
         // The next dictation must announce itself again, even if the state matches the
@@ -548,7 +567,7 @@ public sealed class OverlayModel
 
     private OverlayContent? TakeAnnouncementLocked()
     {
-        OverlayContent content = OverlayContent.Make(state, notice, ElapsedLocked(), enginePreparation, isWaitingForEngine, waiting, outcome, key);
+        OverlayContent content = OverlayContent.Make(state, notice, ElapsedLocked(), enginePreparation, isWaitingForEngine, waiting, outcome, key, livePreview);
         if (content.Announcement is not string announcement || announcement == lastAnnouncement)
         {
             return null;

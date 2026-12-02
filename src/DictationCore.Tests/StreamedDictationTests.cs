@@ -219,6 +219,89 @@ public sealed class StreamedDictationTests
         Assert.Equal("One whole take.", inserter.InsertedTexts.FirstOrDefault());
     }
 
+    /// <summary>
+    /// A controller whose segment decodes wait for <paramref name="release"/>, so the live
+    /// preview is published while the take is listening rather than racing its start.
+    /// </summary>
+    private static DictationController MakeGatedController(
+        StreamingCapture capture,
+        FakeInserter inserter,
+        Func<Task> release,
+        Func<float[], string> onSamples) =>
+        new(
+            capture: capture,
+            transcribe: (_, _) => Task.FromResult(new ASRResult("", TimeSpan.Zero, TimeSpan.Zero)),
+            transcribeSamples: async (samples, _) =>
+            {
+                await release();
+                return new ASRResult(
+                    onSamples(samples),
+                    audioDuration: TimeSpan.FromSeconds(samples.Length / 16_000.0),
+                    processingDuration: TimeSpan.FromSeconds(0.01));
+            },
+            inserter: inserter,
+            overlay: new FakeOverlay(),
+            sounds: new FakeSounds(),
+            pipeline: _ => new TextPipeline(),
+            readSamples: (_, _) => Task.FromResult(capture.ReadSamples()));
+
+    [Fact]
+    public async Task TestLivePreviewShowsTheRecognizedPiecesAndResetsEachTake()
+    {
+        float[] samples = Enumerable.Repeat(0.5f, 30 * 16_000).ToArray();
+        var capture = new StreamingCapture(samples, [8 * 16_000, 8 * 16_000, 8 * 16_000]);
+        var inserter = new FakeInserter();
+        // One gate per take: a decode waits for its own take to be listening.
+        var listening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var controller = MakeGatedController(
+            capture,
+            inserter,
+            () => Volatile.Read(ref listening).Task,
+            chunk => chunk.Length == 6 * 16_000 ? "and the tail." : "a piece");
+        var previews = new List<string?>();
+        controller.OnLivePreviewChange = text => { lock (previews) { previews.Add(text); } };
+        controller.OnStateChange = state =>
+        {
+            if (state == DictationState.Preparing) { Volatile.Write(ref listening, new(TaskCreationOptions.RunContinuationsAsynchronously)); }
+            if (state == DictationState.Listening) { Volatile.Read(ref listening).TrySetResult(); }
+        };
+
+        await Run(controller);
+        await Run(controller);
+
+        // Raw segment text, joined in order; cleared at the start and the end of every take, and
+        // the second take starts from nothing rather than from the first one's words.
+        string?[] oneTake = [null, "a piece", "a piece a piece", "a piece a piece a piece", null];
+        Assert.Equal(oneTake.Concat(oneTake), previews);
+        // The preview changes nothing about what lands.
+        Assert.Equal(
+            ["A piece a piece a piece and the tail.", "A piece a piece a piece and the tail."],
+            inserter.InsertedTexts);
+    }
+
+    [Fact]
+    public async Task TestNoLivePreviewAfterCancel()
+    {
+        float[] samples = Enumerable.Repeat(0.5f, 20 * 16_000).ToArray();
+        var capture = new StreamingCapture(samples, [8 * 16_000]);
+        var inserter = new FakeInserter();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var controller = MakeGatedController(capture, inserter, () => release.Task, _ => "too late");
+        var previews = new List<string?>();
+        controller.OnLivePreviewChange = text => { lock (previews) { previews.Add(text); } };
+
+        controller.Begin(handsFree: false, isEnabled: true, isModelReady: true);
+        await Settle();
+        Assert.Equal(DictationState.Listening, controller.State);
+        controller.Cancel();
+        release.SetResult();
+        await Settle(40);
+
+        Assert.NotEmpty(previews);
+        Assert.All(previews, Assert.Null);
+        Assert.Empty(inserter.InsertedTexts);
+    }
+
     [Fact]
     public async Task TestEightMinuteFileBackedTakeReusesEveryStreamedPiece()
     {

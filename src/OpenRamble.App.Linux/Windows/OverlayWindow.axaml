@@ -15,9 +15,9 @@
         Focusable="False"
         automation:AutomationProperties.Name="OpenRamble dictation panel">
   <!--
-    One piece of glass that grows to fit: a take is one line (244), a notice or an outcome a
-    sentence (320), waiting words the words themselves (384). The margin is transparent room for
-    the shadow; Place() lends it back to the edge so the glass sits where it always did.
+    One piece of glass that grows to fit: a take is one line (244), a take with live words a
+    little wider (360), a notice or an outcome a sentence (320), waiting words the words
+    themselves (384). The margin is transparent room for the shadow; Place() lends it back to the edge so the glass sits where it always did.
   -->
   <Border x:Name="Panel"
           Classes="glass"
@@ -25,19 +25,32 @@
           Width="244"
           MinHeight="44">
     <Panel>
-      <!-- A take: glyph, meter, clock. No words - after a lingering half second, a quiet title. -->
-      <DockPanel x:Name="TakeLine" Height="44" Margin="18,0">
-        <local:StateGlyph x:Name="TakeGlyph" DockPanel.Dock="Left" GlyphSize="12"
-                          VerticalAlignment="Center" Margin="0,0,10,0" />
-        <TextBlock x:Name="ClockText" DockPanel.Dock="Right" Classes="clock"
-                   VerticalAlignment="Center" Margin="10,0,0,0" />
-        <Panel VerticalAlignment="Center">
-          <!-- The waveform is the only proof the microphone is receiving anything. -->
-          <local:LevelWaveform x:Name="Waveform" Height="18" />
-          <TextBlock x:Name="LingerText" FontSize="14" Foreground="{DynamicResource Label2}"
-                     TextTrimming="CharacterEllipsis" IsVisible="False" />
-        </Panel>
-      </DockPanel>
+      <!-- A take: glyph, meter, clock. No words - after a lingering half second, a quiet title.
+           With live preview, the words recognized so far roll in underneath, two lines at most,
+           the newest kept and the oldest cut from the start. -->
+      <StackPanel x:Name="TakeBlock">
+        <DockPanel x:Name="TakeLine" Height="44" Margin="18,0">
+          <local:StateGlyph x:Name="TakeGlyph" DockPanel.Dock="Left" GlyphSize="12"
+                            VerticalAlignment="Center" Margin="0,0,10,0" />
+          <TextBlock x:Name="ClockText" DockPanel.Dock="Right" Classes="clock"
+                     VerticalAlignment="Center" Margin="10,0,0,0" />
+          <Panel VerticalAlignment="Center">
+            <!-- The waveform is the only proof the microphone is receiving anything. -->
+            <local:LevelWaveform x:Name="Waveform" Height="18" />
+            <TextBlock x:Name="LingerText" FontSize="14" Foreground="{DynamicResource Label2}"
+                       TextTrimming="CharacterEllipsis" IsVisible="False" />
+          </Panel>
+        </DockPanel>
+        <Border x:Name="PreviewRule" Classes="hairline" Margin="16,0" IsVisible="False" />
+        <TextBlock x:Name="PreviewText"
+                   Classes="words14"
+                   FontSize="15"
+                   LineHeight="21"
+                   MaxLines="2"
+                   Margin="16,10,16,13"
+                   IsVisible="False"
+                   automation:AutomationProperties.Name="Your words so far" />
+      </StackPanel>
 
       <!-- A notice, or how waiting words ended: one glyph and about eight words. -->
       <DockPanel x:Name="SentenceLine" Margin="18,13" MinHeight="18" IsVisible="False">

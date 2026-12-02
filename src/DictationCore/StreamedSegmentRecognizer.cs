@@ -33,6 +33,12 @@ public sealed class StreamedSegmentRecognizer
     }
 
     private readonly Func<float[], CancellationToken, Task<ASRResult>> transcribe;
+
+    /// <summary>
+    /// The words recognized so far, joined, each time a segment adds some. Raw recognizer text,
+    /// for the live preview only: it never reaches the inserted text.
+    /// </summary>
+    private readonly Action<string>? onPartialText;
     private readonly Lock gate = new();
 
     /// <summary>
@@ -66,14 +72,17 @@ public sealed class StreamedSegmentRecognizer
     private bool stopped;
     private bool cancelled;
 
-    public StreamedSegmentRecognizer(Func<float[], Task<ASRResult>> transcribe)
-        : this((samples, _) => transcribe(samples))
+    public StreamedSegmentRecognizer(Func<float[], Task<ASRResult>> transcribe, Action<string>? onPartialText = null)
+        : this((samples, _) => transcribe(samples), onPartialText)
     {
     }
 
-    public StreamedSegmentRecognizer(Func<float[], CancellationToken, Task<ASRResult>> transcribe)
+    public StreamedSegmentRecognizer(
+        Func<float[], CancellationToken, Task<ASRResult>> transcribe,
+        Action<string>? onPartialText = null)
     {
         this.transcribe = transcribe;
+        this.onPartialText = onPartialText;
     }
 
     /// <summary>
@@ -117,6 +126,7 @@ public sealed class StreamedSegmentRecognizer
 
     private void Append(string text, IReadOnlyList<ASRResult.Word> segmentWords)
     {
+        string? joined = null;
         lock (gate)
         {
             if (failure is not null || cancelled) { return; }
@@ -127,7 +137,11 @@ public sealed class StreamedSegmentRecognizer
             // to stand alone. The blanks are filtered where the pieces are joined.
             texts.Add(text);
             words.Add(segmentWords);
+            if (text.Length > 0) { joined = string.Join(' ', texts.Where(piece => piece.Length > 0)); }
         }
+
+        // Outside the lock: the owner hops to its own thread, and nothing here should wait on it.
+        if (joined is not null) { onPartialText?.Invoke(joined); }
     }
 
     private void RecordFailure(Exception error)

@@ -210,6 +210,18 @@ public interface IEngineWaitPresenting
 }
 
 /// <summary>
+/// An overlay that can show the words recognized so far while a take is still running.
+/// </summary>
+/// <remarks>
+/// Optional, and called from any thread: an implementation marshals to its UI thread itself.
+/// <c>null</c> clears the words; a take that ends or is cancelled always clears them.
+/// </remarks>
+public interface ILivePreviewPresenting
+{
+    void SetLivePreview(string? text);
+}
+
+/// <summary>
 /// A panel that can hold words that could not land, with the one action that works now.
 /// </summary>
 /// <remarks>

@@ -168,6 +168,13 @@ public sealed class DictationController
     /// </summary>
     public Action<bool>? OnEnginePreparationWait { get; set; }
 
+    /// <summary>
+    /// Live words recognized so far while a take is still running, or <c>null</c> once the take
+    /// ends or resets. The joined raw text of the segments already cut and recognized - not what
+    /// will be inserted, which still goes through the text pipeline. Never to be logged.
+    /// </summary>
+    public Action<string?>? OnLivePreviewChange { get; set; }
+
     private bool isHandsFreeActive;
 
     /// <summary>Whether recording occurs without holding down a key.</summary>
@@ -459,14 +466,19 @@ public sealed class DictationController
             // One stream per take. Built here rather than lazily so the sink is in place before
             // the first frame: a segment cut before anybody was listening would be audio nobody
             // ever recognizes.
+            Take? owner = null;
             started = new Take(
                 currentSession,
                 MonotonicInstant.Now,
-                transcribeSamples is { } recognizeSamples ? new StreamedSegmentRecognizer(recognizeSamples) : null)
+                transcribeSamples is { } recognizeSamples
+                    ? new StreamedSegmentRecognizer(recognizeSamples, partial => PublishLivePreview(owner!, partial))
+                    : null)
             {
                 IsHandsFree = handsFree,
             };
+            owner = started;
             take = started;
+            OnLivePreviewChange?.Invoke(null);
             SetHandsFreeActive(handsFree);
             // One watchdog per take, armed at the key-down: a microphone that never opens is
             // reported while the key is still held, not when it comes up.
@@ -487,6 +499,27 @@ public sealed class DictationController
             await overlay.Present(DictationState.Preparing, TimeSpan.Zero).ConfigureAwait(false);
             await StartCapture(started).ConfigureAwait(false);
         });
+    }
+
+    /// <summary>
+    /// A segment of <paramref name="owner"/> added words. Shown only while that take is still the
+    /// current one and still speaking or being written down: a cancelled or finished take's late
+    /// segment must never paint words over the next one.
+    /// </summary>
+    private void PublishLivePreview(Take owner, string partial)
+    {
+        lock (gate)
+        {
+            if (!IsCurrent(owner)
+                || owner.Phase == TakePhase.Done
+                || owner.Owner == EndingOwner.Cancel
+                || state is not (DictationState.Listening or DictationState.Transcribing))
+            {
+                return;
+            }
+
+            OnLivePreviewChange?.Invoke(partial);
+        }
     }
 
     private async Task StartCapture(Take take)
@@ -1887,6 +1920,7 @@ public sealed class DictationController
             if (!cancelled.TryClaimEnding(EndingOwner.Cancel)) { return; }
 
             running = cancelled.Finalization;
+            OnLivePreviewChange?.Invoke(null);
         }
 
         running?.Cancel();
@@ -2167,6 +2201,8 @@ public sealed class DictationController
         {
             // From here the ending is committed: nothing can take it over any more.
             if (!finished.TryCompleteEnding(owner)) { return null; }
+
+            OnLivePreviewChange?.Invoke(null);
         }
 
         // The terminal panel command goes out while this session is still current, before any

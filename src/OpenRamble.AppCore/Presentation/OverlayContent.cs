@@ -61,10 +61,17 @@ public sealed record OverlayContent
     public TakeOutcome? Outcome { get; init; }
 
     /// <summary>
+    /// The words recognized so far while a take is listening or being written down, when live
+    /// preview is on; <c>null</c> otherwise. Raw recognizer text, kept out of every label and
+    /// announcement: it is shown, never spoken into the open microphone, and never logged.
+    /// </summary>
+    public string? LivePreview { get; init; }
+
+    /// <summary>
     /// Whether the panel shows what the person said. Upstream keeps it out of screen captures
     /// while it does; see the Linux panel for why this one cannot.
     /// </summary>
-    public bool ShowsDictatedWords => Waiting is not null;
+    public bool ShowsDictatedWords => Waiting is not null || LivePreview is not null;
 
     /// <param name="enginePreparation">
     /// What the recognition engine is doing right now; <c>null</c> when nobody manages its
@@ -77,6 +84,7 @@ public sealed record OverlayContent
     /// <param name="waiting">Words that could not land.</param>
     /// <param name="outcome">How a waiting take just ended.</param>
     /// <param name="key">The dictation key, as the panel names it.</param>
+    /// <param name="livePreview">The words recognized so far in this take, or <c>null</c>.</param>
     public static OverlayContent Make(
         DictationState state,
         DictationNotice? notice,
@@ -85,8 +93,11 @@ public sealed record OverlayContent
         bool isWaitingForEngine = false,
         WaitingWords? waiting = null,
         TakeOutcome? outcome = null,
-        DictationHotkey key = SettingsDefaults.Hotkey)
+        DictationHotkey key = SettingsDefaults.Hotkey,
+        string? livePreview = null)
     {
+        string? preview = livePreview?.Trim() is { Length: > 0 } trimmed ? trimmed : null;
+
         // How the waiting ended is the last word on it.
         if (outcome is not null)
         {
@@ -158,6 +169,7 @@ public sealed record OverlayContent
                 AccessibilityLabel = "Recording stopped, waiting for the speech model to load",
                 Announcement = "Waiting for the speech model to load",
                 IsAnnouncementUrgent = false,
+                LivePreview = preview,
             };
         }
 
@@ -181,6 +193,7 @@ public sealed record OverlayContent
                 // lasts; entering "Transcribing" has already been announced once.
                 Announcement = null,
                 IsAnnouncementUrgent = false,
+                LivePreview = preview,
             };
         }
 
@@ -218,6 +231,7 @@ public sealed record OverlayContent
                 // does not know that the microphone is on.
                 Announcement = "Recording.",
                 IsAnnouncementUrgent = true,
+                LivePreview = preview,
             },
 
             DictationState.Transcribing => new OverlayContent
@@ -230,6 +244,7 @@ public sealed record OverlayContent
                 AccessibilityLabel = "Recording stopped, transcribing speech",
                 Announcement = "Recording stopped, transcribing speech",
                 IsAnnouncementUrgent = false,
+                LivePreview = preview,
             },
 
             DictationState.Inserting => new OverlayContent

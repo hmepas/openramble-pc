@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using DictationCore;
@@ -47,10 +48,12 @@ public sealed partial class OverlayWindow : Window,
     IAccessibilityAnnouncing,
     IOverlayPlacementConfiguring,
     IEngineWaitPresenting,
-    IWaitingWordsPresenting
+    IWaitingWordsPresenting,
+    ILivePreviewPresenting
 {
     /// <summary>Panel widths per kind (upstream <c>OverlayContent.panelWidth</c>): a take never re-centres.</summary>
     private const double TakeWidth = 244;
+    private const double PreviewWidth = 360;
     private const double SentenceWidth = 320;
     private const double WaitingWidth = 384;
 
@@ -194,6 +197,14 @@ public sealed partial class OverlayWindow : Window,
             Render();
         });
 
+    /// <summary>The words recognized so far in the running take, or <c>null</c> to clear them.</summary>
+    public void SetLivePreview(string? text) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            model.SetLivePreview(text);
+            Render();
+        });
+
     public Action? OnWaitingAction { get; set; }
 
     public Action? OnWaitingLater { get; set; }
@@ -312,9 +323,14 @@ public sealed partial class OverlayWindow : Window,
         // otherwise the take's one shape from key-down to text.
         bool sentence = content.Waiting is null && (content.Outcome is not null || model.Notice is not null);
         bool take = content.Waiting is null && !sentence;
-        TakeLine.IsVisible = take;
+        TakeBlock.IsVisible = take;
         SentenceLine.IsVisible = sentence;
-        Panel.Width = content.Waiting is not null ? WaitingWidth : sentence ? SentenceWidth : TakeWidth;
+        bool preview = take && content.LivePreview is not null;
+        Panel.Width = content.Waiting is not null ? WaitingWidth
+            : sentence ? SentenceWidth
+            : preview ? PreviewWidth
+            : TakeWidth;
+        RenderPreview(preview ? content.LivePreview : null);
 
         if (take) { RenderTake(content); }
         if (sentence)
@@ -362,6 +378,61 @@ public sealed partial class OverlayWindow : Window,
         Waveform.Foreground = listening ? StatusBrushes.Recording : null;
         Waveform.Samples = model.WaveformSamples;
         ClockText.Text = RecordingTime.Clock(model.Elapsed);
+    }
+
+    /// <summary>
+    /// The live words under the take line: two lines at most, the newest words kept and the
+    /// oldest cut from the start (upstream <c>truncationMode(.head)</c>).
+    /// </summary>
+    private void RenderPreview(string? text)
+    {
+        PreviewRule.IsVisible = text is not null;
+        PreviewText.IsVisible = text is not null;
+        if (text is null)
+        {
+            PreviewText.Text = null;
+            return;
+        }
+
+        double width = PreviewWidth - PreviewText.Margin.Left - PreviewText.Margin.Right;
+        PreviewText.Text = TailThatFits(text, width, PreviewText.MaxLines, PreviewText);
+    }
+
+    /// <summary>
+    /// The longest end of <paramref name="text"/> - whole words, behind an ellipsis when any were
+    /// dropped - that wraps into at most <paramref name="maxLines"/> lines of <paramref name="width"/>.
+    /// Avalonia trims only the end of a wrapped block, so the head is cut here.
+    /// </summary>
+    internal static string TailThatFits(string text, double width, int maxLines, TextBlock style)
+    {
+        var typeface = new Typeface(style.FontFamily, style.FontStyle, style.FontWeight, style.FontStretch);
+        bool Fits(string candidate) =>
+            new TextLayout(
+                candidate,
+                typeface,
+                style.FontSize,
+                foreground: null,
+                textWrapping: TextWrapping.Wrap,
+                maxWidth: width,
+                lineHeight: style.LineHeight).TextLines.Count <= maxLines;
+
+        if (Fits(text)) { return text; }
+
+        string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 2) { return text; }
+        string Tail(int from) => "…" + string.Join(' ', words[from..]);
+
+        // The fewest words dropped that fit; the last word alone always stands, cut by the box.
+        int low = 1;
+        int high = words.Length - 1;
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+            if (Fits(Tail(middle))) { high = middle; }
+            else { low = middle + 1; }
+        }
+
+        return Tail(low);
     }
 
     private static StateGlyphKind SentenceGlyphKind(OverlayContent content) => content.Outcome switch

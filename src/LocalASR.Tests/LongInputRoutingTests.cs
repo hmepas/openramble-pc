@@ -140,8 +140,8 @@ public sealed class LongInputRoutingTests : IDisposable
     /// to the planner's gate.
     /// </summary>
     /// <remarks>
-    /// Five times upstream's level: every piece then peaks past <see cref="InputGain.TargetPeak"/>,
-    /// so the level rule in front of the engine leaves it alone and the engine receives exactly
+    /// Five times upstream's level: the speech of every piece then reaches
+    /// <see cref="InputGain.TargetPeak"/>, so the level rule in front of the engine leaves it alone and the engine receives exactly
     /// the recorded samples.
     /// </remarks>
     private static float[] Speech(int seconds) =>

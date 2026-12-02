@@ -80,6 +80,7 @@ public sealed class PipeWireCapture : IMicrophoneDevice
     private readonly Lock gate = new();
     private readonly string takesDirectory;
     private readonly RecorderProcessLauncher launch;
+    private readonly Func<string?, TakeMicrophone?>? resolveMicrophone;
 
     /// <summary>The recording that is accepting frames, if one is.</summary>
     private Session? current;
@@ -118,20 +119,33 @@ public sealed class PipeWireCapture : IMicrophoneDevice
     /// person's voice has no business staying on disk.
     /// </param>
     public PipeWireCapture(string takesDirectory)
-        : this(takesDirectory, target => PwRecordProcess.Launch(RecordingFormat, target))
+        : this(
+            takesDirectory,
+            target => PwRecordProcess.Launch(RecordingFormat, target),
+            resolveMicrophone: ResolveMicrophone)
     {
     }
 
     /// <summary>The same capture with the recorder replaced - the seam the tests drive.</summary>
+    /// <param name="resolveMicrophone">
+    /// The take's microphone from the recorder's target, run in the background after the first
+    /// frame; <c>null</c> - never asked, so a test never reaches for the host's audio server.
+    /// </param>
     internal PipeWireCapture(
         string takesDirectory,
         RecorderProcessLauncher launch,
-        int maximumBufferedSamples = MaximumBufferedSamples)
+        int maximumBufferedSamples = MaximumBufferedSamples,
+        Func<string?, TakeMicrophone?>? resolveMicrophone = null)
     {
         this.takesDirectory = takesDirectory;
         this.launch = launch;
         this.maximumBufferedSamples = maximumBufferedSamples;
+        this.resolveMicrophone = resolveMicrophone;
     }
+
+    /// <summary>One <c>pw-dump</c>, read for the source the recorder was pointed at.</summary>
+    private static TakeMicrophone? ResolveMicrophone(string? target) =>
+        PipeWireInputDevices.RunDump() is { } json ? PipeWireMicrophone.Resolve(json, target) : null;
 
     /// <summary>
     /// The recorder this capture runs, by the name a person would type.
@@ -246,6 +260,7 @@ public sealed class PipeWireCapture : IMicrophoneDevice
                 current = session;
                 latest = session;
                 target = preferredDeviceUid;
+                session.Target = target;
             }
         }
         finally
@@ -501,6 +516,16 @@ public sealed class PipeWireCapture : IMicrophoneDevice
 
     public Task<TimeSpan?> StartupLatency(int session) => Task.FromResult(Latest(session)?.StartupLatency);
 
+    public Task<TakeMicrophone?> Microphone()
+    {
+        Session? session;
+        lock (gate) { session = latest; }
+
+        return Task.FromResult(session?.Microphone);
+    }
+
+    public Task<TakeMicrophone?> Microphone(int session) => Task.FromResult(Latest(session)?.Microphone);
+
     /// <summary>The latest recording, if it is <paramref name="session"/>'s.</summary>
     private Session? Latest(int session)
     {
@@ -647,11 +672,40 @@ public sealed class PipeWireCapture : IMicrophoneDevice
                 "capture.first-frame",
                 ("session", session.Number),
                 ("ms", session.StartupLatency ?? TimeSpan.Zero));
+            LookUpMicrophone(session);
         }
 
         // Outside the session's own lock, always: this reaches the overlay, which is the
         // interface, and the reader must never be inside somebody else's lock while it is there.
         OnInputLevel?.Invoke(peak);
+    }
+
+    /// <summary>
+    /// Ask the server which microphone the take is recording through, off the reader's thread.
+    /// </summary>
+    /// <remarks>
+    /// At the first frame, not at the start: by then the source is running, so its negotiated
+    /// rate is in the dump, and the subprocess cannot stand between the key press and the first
+    /// word. A lookup that fails, throws or is still running at the stop leaves the take's
+    /// microphone unknown; nothing waits for it.
+    /// </remarks>
+    private void LookUpMicrophone(Session session)
+    {
+        if (resolveMicrophone is not { } resolve) { return; }
+
+        string? target = session.Target;
+        session.MicrophoneLookup = Task.Run(() =>
+        {
+            try
+            {
+                return resolve(target);
+            }
+            catch (Exception error)
+            {
+                DiagnosticLog.Emit("capture.microphone", ("session", session.Number), ("ok", false), ("error", error.GetType().Name));
+                return null;
+            }
+        });
     }
 
     /// <summary>
@@ -845,6 +899,22 @@ public sealed class PipeWireCapture : IMicrophoneDevice
 
         /// <summary>Time from the start of the recorder to the first sample that reached the file.</summary>
         public TimeSpan? StartupLatency { get; private set; }
+
+        /// <summary>The <c>node.name</c> the recorder was pointed at; <c>null</c> - the default.</summary>
+        public string? Target { get; set; }
+
+        /// <summary>The background lookup of <see cref="Microphone"/>, from the first frame on.</summary>
+        public Task<TakeMicrophone?>? MicrophoneLookup
+        {
+            get => Volatile.Read(ref microphoneLookup);
+            set => Volatile.Write(ref microphoneLookup, value);
+        }
+
+        private Task<TakeMicrophone?>? microphoneLookup;
+
+        /// <summary>The take's microphone if the lookup has finished; never waited for.</summary>
+        public TakeMicrophone? Microphone =>
+            MicrophoneLookup is { IsCompletedSuccessfully: true } lookup ? lookup.Result : null;
 
         public long Frames => Interlocked.Read(ref frames);
 

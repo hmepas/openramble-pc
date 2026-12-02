@@ -285,6 +285,7 @@ public sealed class WasapiCapture : IMicrophoneDevice
             throw new AudioCaptureError.NotRecording();
         }
 
+        LookUpMicrophoneKind(session);
         DiagnosticLog.Emit(
             "capture.start",
             ("session", session.Number),
@@ -492,6 +493,64 @@ public sealed class WasapiCapture : IMicrophoneDevice
 
     public Task<TimeSpan?> StartupLatency(int session) => Task.FromResult(Latest(session)?.StartupLatency);
 
+    public Task<TakeMicrophone?> Microphone()
+    {
+        Session? session;
+        lock (gate) { session = latest; }
+
+        return Task.FromResult(session?.Microphone);
+    }
+
+    public Task<TakeMicrophone?> Microphone(int session) => Task.FromResult(Latest(session)?.Microphone);
+
+    /// <summary>
+    /// <c>DEVPKEY_Device_EnumeratorName</c>: <c>USB</c>, <c>BTHENUM</c>, <c>HDAUDIO</c>…
+    /// </summary>
+    private static readonly PropertyKey EnumeratorName = new(new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 24);
+
+    /// <summary>
+    /// The endpoint's device instance ID, <c>{1}.USB\VID_…</c> - undocumented, read only when
+    /// the enumerator name is not there.
+    /// </summary>
+    private static readonly PropertyKey InstanceId = new(new Guid("b3f8fa53-0004-438e-9003-51a46e139bfc"), 2);
+
+    /// <summary>
+    /// Ask the endpoint how its device is attached, off the start's path.
+    /// </summary>
+    /// <remarks>
+    /// After the device is up, on a worker of its own, so a slow property store can never stand
+    /// between the key press and the first word. A failure is <c>other</c>; a lookup still running
+    /// at the stop leaves the take's microphone unknown, and nothing waits for it.
+    /// </remarks>
+    private static void LookUpMicrophoneKind(Session session)
+    {
+        string endpointId = session.EndpointId;
+        session.KindLookup = Task.Run(() =>
+        {
+            try
+            {
+                using var enumerator = new MMDeviceEnumerator();
+                using MMDevice endpoint = enumerator.GetDevice(endpointId);
+                PropertyStore properties = endpoint.Properties;
+                foreach (PropertyKey key in (PropertyKey[])[EnumeratorName, InstanceId])
+                {
+                    if (properties.Contains(key)
+                        && properties[key].Value is string value
+                        && MicrophoneKinds.FromWindowsDevice(value) is var kind and not MicrophoneKind.Other)
+                    {
+                        return kind;
+                    }
+                }
+            }
+            catch (Exception error)
+            {
+                DiagnosticLog.Emit("capture.microphone", ("session", session.Number), ("ok", false), ("error", error.GetType().Name));
+            }
+
+            return MicrophoneKind.Other;
+        });
+    }
+
     /// <summary>The latest recording, if it is <paramref name="session"/>'s.</summary>
     private Session? Latest(int session)
     {
@@ -609,7 +668,8 @@ public sealed class WasapiCapture : IMicrophoneDevice
             buffer,
             BuildPipeline(buffer, source),
             source,
-            preferred);
+            preferred,
+            EndpointIdOf(endpoint));
 
         owner = session;
         session.OnData = (_, args) => OnDataAvailable(session, args);
@@ -619,6 +679,19 @@ public sealed class WasapiCapture : IMicrophoneDevice
         return session;
     }
 
+
+    /// <summary>The endpoint's ID for the background kind lookup; empty when it will not say.</summary>
+    private static string EndpointIdOf(MMDevice endpoint)
+    {
+        try
+        {
+            return endpoint.ID;
+        }
+        catch (Exception)
+        {
+            return string.Empty;
+        }
+    }
 
     /// <summary>
     /// What the take said about itself while it was recording. Never raised once a stop has
@@ -946,10 +1019,12 @@ public sealed class WasapiCapture : IMicrophoneDevice
             BufferedWaveProvider incoming,
             ISampleProvider pipeline,
             AudioStreamFormat deviceFormat,
-            bool isPreferredDevice)
+            bool isPreferredDevice,
+            string endpointId)
         {
             Number = number;
             IsPreferredDevice = isPreferredDevice;
+            EndpointId = endpointId;
             Device = device;
             Take = take;
             Incoming = incoming;
@@ -979,6 +1054,27 @@ public sealed class WasapiCapture : IMicrophoneDevice
 
         /// <summary>Whether the take records through the microphone the person chose, not the default.</summary>
         public bool IsPreferredDevice { get; }
+
+        /// <summary>The endpoint this take opened, for the kind lookup. Never written to a log.</summary>
+        public string EndpointId { get; }
+
+        /// <summary>The background lookup of how the endpoint is attached, from the start on.</summary>
+        public Task<MicrophoneKind>? KindLookup
+        {
+            get => Volatile.Read(ref kindLookup);
+            set => Volatile.Write(ref kindLookup, value);
+        }
+
+        private Task<MicrophoneKind>? kindLookup;
+
+        /// <summary>
+        /// The take's microphone once the lookup has finished, at the rate the device delivered;
+        /// never waited for.
+        /// </summary>
+        public TakeMicrophone? Microphone =>
+            KindLookup is { IsCompletedSuccessfully: true } lookup
+                ? new TakeMicrophone(lookup.Result, (int)Math.Round(DeviceFormat.SampleRate))
+                : null;
 
         public bool IsResampled => DeviceFormat.SampleRate != RecordingFormat.SampleRate
             || DeviceFormat.Channels != RecordingFormat.Channels;

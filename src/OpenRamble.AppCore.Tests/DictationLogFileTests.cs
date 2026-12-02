@@ -242,6 +242,60 @@ public sealed class DictationLogFileTests : IDisposable
     }
 
     /// <summary>
+    /// Which kind of microphone a take used, and the rate that device delivered: what says
+    /// whether a slow start was a Bluetooth headset. One of four case names and a number. A
+    /// device's name is often a person's ("Anna's AirPods"), so there is no field a name could be
+    /// written to, and one put into the file by hand does not survive the export.
+    /// </summary>
+    [Fact]
+    public void TestCompletedDictationRecordsTheMicrophonesKindAndRateAndNeverAName()
+    {
+        var phases = new DictationPhaseBreakdown(
+            CaptureFreeze: TimeSpan.FromMilliseconds(12),
+            EnginePreparation: null,
+            Recognition: TimeSpan.FromMilliseconds(150),
+            EngineProcessing: TimeSpan.FromMilliseconds(140),
+            AudioDuration: TimeSpan.FromSeconds(4));
+        DictationLogFile.Recognition? headset = DictationLogFile.Recognition.From(new DictationSpeedReport(
+            ToRecognizedText: TimeSpan.FromMilliseconds(170),
+            MicrophoneStartup: TimeSpan.FromMilliseconds(940),
+            Phases: phases,
+            Microphone: new TakeMicrophone(MicrophoneKind.Bluetooth, 24_000)));
+        DictationLogFile.Recognition? unknown = DictationLogFile.Recognition.From(new DictationSpeedReport(
+            ToRecognizedText: TimeSpan.FromMilliseconds(170),
+            Phases: phases));
+        DictationLogFile.Recognition? builtIn = DictationLogFile.Recognition.From(new DictationSpeedReport(
+            ToRecognizedText: TimeSpan.FromMilliseconds(170),
+            Phases: phases,
+            Microphone: new TakeMicrophone(MicrophoneKind.BuiltIn, null)));
+
+        using var log = new DictationLogFile(root, enabled: true);
+        log.Record(DiagnosticEvent.DictationCompleted, milliseconds: 170, recognition: headset);
+        log.Record(DiagnosticEvent.DictationCompleted, milliseconds: 170, recognition: unknown);
+        log.Record(DiagnosticEvent.DictationCompleted, milliseconds: 170, recognition: builtIn);
+        (byte[] data, _, bool incomplete) = log.Snapshot();
+        Assert.False(incomplete);
+        string[] lines = Lines(data);
+        Assert.Equal(3, lines.Length);
+        Assert.Contains("\"microphoneKind\":\"bluetooth\"", lines[0], StringComparison.Ordinal);
+        Assert.Contains("\"microphoneSampleRate\":24000", lines[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("microphoneKind", lines[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("microphoneSampleRate", lines[1], StringComparison.Ordinal);
+        Assert.Contains("\"microphoneKind\":\"builtIn\"", lines[2], StringComparison.Ordinal);
+        Assert.DoesNotContain("microphoneSampleRate", lines[2], StringComparison.Ordinal);
+
+        _ = log.Snapshot();
+        string file = Directory.GetFiles(root).Single();
+        string tampered = File.ReadAllText(file)
+            .Replace("\"bluetooth\"", "\"PRIVATE_CANARY AirPods\"", StringComparison.Ordinal);
+        File.WriteAllText(file, tampered);
+        (byte[] reread, _, bool rereadIncomplete) = log.Snapshot();
+        Assert.True(rereadIncomplete);
+        Assert.DoesNotContain("PRIVATE_CANARY", Text(reread), StringComparison.Ordinal);
+        Assert.Equal(2, Lines(reread).Length);
+    }
+
+    /// <summary>
     /// Which kind of paste did not land is a case name from an allowlist, and a line naming a kind
     /// the allowlist does not know is dropped from a report, not copied into it.
     /// </summary>

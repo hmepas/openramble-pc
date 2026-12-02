@@ -1001,6 +1001,7 @@ public sealed class DictationController
         // was one more wait between the engine's answer and the pipeline, and one more place for
         // an old session to resume inside the next one.
         TimeSpan? microphoneStartup = await capture.StartupLatency(take.Session).ConfigureAwait(false);
+        TakeMicrophone? microphone = await capture.Microphone(take.Session).ConfigureAwait(false);
         // The capture is behind us. Marking it here, before any branch below, keeps the stage
         // boundary at the causal event rather than at whatever check happens to run next.
         MonotonicInstant freezeCompletedAt = monotonicNow();
@@ -1415,6 +1416,7 @@ public sealed class DictationController
             run.Provenance,
             recognizedAt,
             microphoneStartup,
+            microphone,
             phases,
             insertionTarget,
             take,
@@ -1680,6 +1682,7 @@ public sealed class DictationController
         MonotonicInstant recognizedAt,
         InsertionMarks marks,
         TimeSpan? microphoneStartup,
+        TakeMicrophone? microphone,
         DictationPhaseBreakdown? phases)
     {
         if (OnSpeed is not { } onSpeed || take.StopRequestedAt is not { } releasedAt) { return; }
@@ -1690,7 +1693,8 @@ public sealed class DictationController
             marks.ClipboardRestoredAt is { } restored ? releasedAt.DurationTo(restored) : null,
             microphoneStartup,
             phases,
-            marks.FirstReadAt is { } read ? releasedAt.DurationTo(read) : null));
+            marks.FirstReadAt is { } read ? releasedAt.DurationTo(read) : null,
+            microphone));
     }
 
     /// <returns>
@@ -1702,6 +1706,7 @@ public sealed class DictationController
         PipelineProvenance provenance,
         MonotonicInstant recognizedAt,
         TimeSpan? microphoneStartup,
+        TakeMicrophone? microphone,
         DictationPhaseBreakdown? phases,
         TargetApplication? target,
         Take take,
@@ -1760,7 +1765,7 @@ public sealed class DictationController
             // Origin - only after a successful insertion: an unsuccessful one has
             // no "what the person saw" and nothing to give to "copy verbatim".
             OnDictationCompleted?.Invoke(provenance);
-            ReportSpeed(take, recognizedAt, marks, microphoneStartup, phases);
+            ReportSpeed(take, recognizedAt, marks, microphoneStartup, microphone, phases);
         }
 
         // The keypress is handled separately from the insertion intentionally.

@@ -118,7 +118,7 @@ public sealed class PipeWireInputDevices : IAudioInputDeviceSource
             : null;
 
     /// <summary>Run the dumper and hand back its output, or <c>null</c> when there is none.</summary>
-    private static string? RunDump()
+    internal static string? RunDump()
     {
         string? executable = DictationCore.ExecutablePath.Find(Executable);
         if (executable is null)

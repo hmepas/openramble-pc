@@ -8,6 +8,31 @@ namespace DictationCore;
 
 // MARK: - Audio capture
 
+/// <summary>
+/// How a take's microphone is attached to the machine.
+///
+/// The one fact about the device that explains a slow start: a Bluetooth headset has to leave
+/// its music profile for its call profile before it hears anything. Four cases and never a name,
+/// because a device's name is often a person's ("Anna's AirPods").
+/// </summary>
+public enum MicrophoneKind
+{
+    BuiltIn,
+    Bluetooth,
+    Usb,
+
+    /// <summary>Anything else - a virtual or filtered source included - and a device that would not say.</summary>
+    Other,
+}
+
+/// <summary>The microphone one take recorded through, as far as its timing cares.</summary>
+/// <param name="SampleRate">
+/// The rate the device itself delivered, in Hz, before the conversion to 16 kHz. A Bluetooth
+/// headset names its call profile here: 8, 16 or 24 kHz, where a built-in microphone gives 44.1
+/// or 48. <c>null</c> when the device would not say.
+/// </param>
+public sealed record TakeMicrophone(MicrophoneKind Kind, int? SampleRate);
+
 /// <summary>Record from a microphone to a file.</summary>
 public interface IAudioCapturing
 {
@@ -87,6 +112,17 @@ public interface IAudioCapturing
     /// </summary>
     Task<TimeSpan?> StartupLatency() => Task.FromResult<TimeSpan?>(null);
 
+    /// <summary>
+    /// Which kind of microphone the take recorded through, and at what rate. <c>null</c> - a
+    /// capture that does not know its device, or one that has not found out yet.
+    /// </summary>
+    /// <remarks>
+    /// Read after the stop, with <see cref="StartupLatency()"/>, and never waited for: a capture
+    /// that learns its device in the background answers <c>null</c> until it has, so the
+    /// diagnostic can never delay the take it describes.
+    /// </remarks>
+    Task<TakeMicrophone?> Microphone() => Task.FromResult<TakeMicrophone?>(null);
+
     // MARK: - Session-keyed
 
     // What the controller actually calls. A take is identified by its session number from the
@@ -125,6 +161,9 @@ public interface IAudioCapturing
 
     /// <summary>The startup latency of <paramref name="session"/>'s take.</summary>
     Task<TimeSpan?> StartupLatency(int session) => StartupLatency();
+
+    /// <summary>The microphone of <paramref name="session"/>'s take, never of another one.</summary>
+    Task<TakeMicrophone?> Microphone(int session) => Microphone();
 }
 
 /// <remarks>

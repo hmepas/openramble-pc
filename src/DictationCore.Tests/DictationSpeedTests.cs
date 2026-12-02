@@ -43,9 +43,16 @@ public sealed class DictationSpeedTests
     {
         private readonly Lock gate = new();
         private readonly TimeSpan? latency;
+        private readonly TakeMicrophone? microphone;
         private string? url;
 
-        public TimedCapture(TimeSpan? latency) { this.latency = latency; }
+        public TimedCapture(TimeSpan? latency, TakeMicrophone? microphone = null)
+        {
+            this.latency = latency;
+            this.microphone = microphone;
+        }
+
+        public Task<TakeMicrophone?> Microphone() => Task.FromResult(microphone);
 
         public Task<string> StartRecording()
         {
@@ -165,6 +172,37 @@ public sealed class DictationSpeedTests
         Assert.Equal(TimeSpan.FromMilliseconds(150), report.ToPasteDispatched);
         Assert.Equal(TimeSpan.FromMilliseconds(1150), report.ToClipboardRestored);
         Assert.Equal(TimeSpan.FromMilliseconds(130), report.MicrophoneStartup);
+    }
+
+    /// <summary>
+    /// The kind of microphone travels with the take's own start time, so a 900 ms start can be
+    /// read as a headset's and not as a fault.
+    /// </summary>
+    [Fact]
+    public async Task TestTheReportSaysWhichKindOfMicrophoneTheTakeUsed()
+    {
+        DictationSpeedReport? report = null;
+        var controller = new DictationController(
+            capture: new TimedCapture(
+                latency: TimeSpan.FromMilliseconds(900),
+                microphone: new TakeMicrophone(MicrophoneKind.Bluetooth, 16_000)),
+            transcribe: (_, _) => Task.FromResult(new ASRResult(
+                "hello",
+                audioDuration: TimeSpan.FromSeconds(2),
+                processingDuration: TimeSpan.FromSeconds(0.1))),
+            inserter: new MarkingInserter(new InsertionMarks()),
+            overlay: new FakeOverlay(),
+            sounds: new FakeSounds());
+        controller.OnSpeed = value => report = value;
+
+        controller.Begin(handsFree: false, isEnabled: true, isModelReady: true);
+        await Settle();
+        controller.Stop();
+        await Settle();
+
+        Assert.NotNull(report);
+        Assert.Equal(TimeSpan.FromMilliseconds(900), report.MicrophoneStartup);
+        Assert.Equal(new TakeMicrophone(MicrophoneKind.Bluetooth, 16_000), report.Microphone);
     }
 
     [Fact]

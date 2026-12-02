@@ -71,7 +71,45 @@ public static class DictionaryTransfer
         [JsonRequired]
         [JsonPropertyName("replacements")]
         public List<Entry> Replacements { get; set; } = [];
+
+        /// <summary>Absent in files written before voice snippets, and when there are none.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("snippets")]
+        public List<SnippetEntry>? Snippets { get; set; }
     }
+
+    /// <remarks>Alphabetical, like <see cref="Entry"/>, to match the Swift <c>.sortedKeys</c>.</remarks>
+    private sealed class SnippetEntry
+    {
+        [JsonRequired]
+        [JsonPropertyName("expansion")]
+        public string Expansion { get; set; } = "";
+
+        [JsonRequired]
+        [JsonPropertyName("trigger")]
+        public string Trigger { get; set; } = "";
+
+        internal static SnippetEntry Of(VoiceSnippet snippet) =>
+            new() { Trigger = snippet.Trigger, Expansion = snippet.Expansion };
+
+        internal VoiceSnippet? Snippet()
+        {
+            string trigger = Trigger.Trim();
+            // The expansion is exact text: its whitespace and newlines are the point.
+            if (trigger.Length == 0 || Expansion.Length == 0) { return null; }
+            return new VoiceSnippet(trigger, Expansion);
+        }
+    }
+
+    /// <summary>Everything one dictionary file carries.</summary>
+    public sealed record BundleContent(
+        IReadOnlyList<DictionaryReplacement> Replacements,
+        IReadOnlyList<VoiceSnippet> Snippets);
+
+    public sealed record SnippetsMergeResult(
+        IReadOnlyList<VoiceSnippet> Snippets,
+        int Added,
+        int Updated);
 
     /// <summary>
     /// A portable entry: flags appear only when they differ from defaults,
@@ -139,12 +177,15 @@ public static class DictionaryTransfer
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public static byte[] Export(IReadOnlyList<DictionaryReplacement> replacements) =>
+    public static byte[] Export(
+        IReadOnlyList<DictionaryReplacement> replacements,
+        IReadOnlyList<VoiceSnippet>? snippets = null) =>
         JsonSerializer.SerializeToUtf8Bytes(
             new Envelope
             {
                 OpenRambleDictionary = CurrentVersion,
                 Replacements = replacements.Select(Entry.Of).ToList(),
+                Snippets = snippets is { Count: > 0 } ? snippets.Select(SnippetEntry.Of).ToList() : null,
             },
             ExportOptions);
 
@@ -152,7 +193,10 @@ public static class DictionaryTransfer
     /// Parses a file into fresh replacements. Entries that are empty after
     /// trimming are dropped silently - they carry no phrase to import.
     /// </summary>
-    public static IReadOnlyList<DictionaryReplacement> Read(byte[] data)
+    public static IReadOnlyList<DictionaryReplacement> Read(byte[] data) => ReadBundle(data).Replacements;
+
+    /// <summary>Parses both dictionary replacements and optional voice snippets from a file.</summary>
+    public static BundleContent ReadBundle(byte[] data)
     {
         Envelope envelope;
         try
@@ -172,10 +216,53 @@ public static class DictionaryTransfer
             throw new TransferError.NewerFormat(envelope.OpenRambleDictionary);
         }
 
-        return envelope.Replacements
-            .Select(entry => entry.Replacement())
-            .OfType<DictionaryReplacement>()
-            .ToList();
+        return new BundleContent(
+            envelope.Replacements
+                .Select(entry => entry.Replacement())
+                .OfType<DictionaryReplacement>()
+                .ToList(),
+            (envelope.Snippets ?? [])
+                .Select(entry => entry.Snippet())
+                .OfType<VoiceSnippet>()
+                .ToList());
+    }
+
+    /// <summary>
+    /// The same never-destroy merge as <see cref="Merge"/>, keyed by trigger
+    /// (case-insensitively): a known trigger is edited in place, a new one appended.
+    /// </summary>
+    public static SnippetsMergeResult MergeSnippets(
+        IReadOnlyList<VoiceSnippet> existing,
+        IReadOnlyList<VoiceSnippet> imported)
+    {
+        var result = existing.ToList();
+        var indexByTrigger = new Dictionary<string, int>();
+        for (int index = 0; index < existing.Count; index += 1)
+        {
+            indexByTrigger[Key(existing[index].Trigger)] = index;
+        }
+
+        int added = 0;
+        int updated = 0;
+        foreach (VoiceSnippet incoming in imported)
+        {
+            if (indexByTrigger.TryGetValue(Key(incoming.Trigger), out int index))
+            {
+                VoiceSnippet current = result[index];
+                var replaced = new VoiceSnippet(current.Id, incoming.Trigger, incoming.Expansion);
+                if (replaced == current) { continue; }
+                result[index] = replaced;
+                updated += 1;
+            }
+            else
+            {
+                result.Add(incoming);
+                indexByTrigger[Key(incoming.Trigger)] = result.Count - 1;
+                added += 1;
+            }
+        }
+
+        return new SnippetsMergeResult(result, added, updated);
     }
 
     /// <summary>

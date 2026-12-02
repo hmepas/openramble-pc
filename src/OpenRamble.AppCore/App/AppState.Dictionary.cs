@@ -27,6 +27,7 @@ public sealed partial class AppState
         new TrailingSpacePipeline(
             new TextPipeline(
                 [.. StarterDictionary.Missing(Replacements), .. Replacements],
+                Snippets,
                 allowPressReturnCommand: category == ApplicationCategory.Terminal,
                 spokenCorrections: spokenCorrections,
                 mode: category.DefaultMode()),
@@ -143,16 +144,36 @@ public sealed partial class AppState
     }
 
     /// <summary>
-    /// The dictionary as a portable file — personal terms are the one piece of dictation state
-    /// worth carrying to another machine.
+    /// The dictionary and voice snippets as a portable file — personal terms and triggers are
+    /// the pieces of dictation state worth carrying to another machine.
     /// </summary>
-    public byte[] ExportedDictionary() => DictionaryTransfer.Export(Replacements);
+    public byte[] ExportedDictionary() => DictionaryTransfer.Export(Replacements, Snippets);
 
     /// <summary>
-    /// Merge a dictionary file into the current replacements.
+    /// Add a snippet, or replace the text of the one with the same trigger (case-insensitively).
+    /// The expansion is kept exactly as typed - its spaces and line breaks are the point.
+    /// </summary>
+    public void AddSnippet(string trigger, string expansion)
+    {
+        trigger = trigger.Trim();
+        if (trigger.Length == 0 || expansion.Length == 0) { return; }
+        DictionaryTransfer.SnippetsMergeResult merged = DictionaryTransfer.MergeSnippets(
+            Snippets,
+            [new VoiceSnippet(trigger, expansion)]);
+        UpdateSnippets(merged.Snippets);
+    }
+
+    public void RemoveSnippets(IEnumerable<int> offsets)
+    {
+        var removed = new HashSet<int>(offsets);
+        UpdateSnippets([.. Snippets.Where((_, index) => !removed.Contains(index))]);
+    }
+
+    /// <summary>
+    /// Merge a dictionary file (replacements and optional voice snippets).
     ///
     /// Imports never destroy: existing entries are edited in place when the file knows the same
-    /// spoken phrase, everything else is appended. The outcome is always named — including
+    /// phrase, everything else is appended. The outcome is always named — including
     /// "nothing changed".
     /// </summary>
     public void ImportDictionary(byte[] data)
@@ -163,10 +184,10 @@ public sealed partial class AppState
             return;
         }
 
-        DictionaryTransfer.MergeResult merged;
+        DictionaryTransfer.BundleContent bundle;
         try
         {
-            merged = DictionaryTransfer.Merge(Replacements, DictionaryTransfer.Read(data));
+            bundle = DictionaryTransfer.ReadBundle(data);
         }
         catch (DictionaryTransfer.TransferError error)
         {
@@ -178,7 +199,12 @@ public sealed partial class AppState
             return;
         }
 
-        if (merged.Added == 0 && merged.Updated == 0)
+        DictionaryTransfer.MergeResult mergedWords = DictionaryTransfer.Merge(Replacements, bundle.Replacements);
+        DictionaryTransfer.SnippetsMergeResult mergedSnippets =
+            DictionaryTransfer.MergeSnippets(Snippets, bundle.Snippets);
+        int totalAdded = mergedWords.Added + mergedSnippets.Added;
+        int totalUpdated = mergedWords.Updated + mergedSnippets.Updated;
+        if (totalAdded == 0 && totalUpdated == 0)
         {
             Notify(new DictationNotice(
                 DictationNoticeKind.Info,
@@ -186,15 +212,23 @@ public sealed partial class AppState
             return;
         }
 
-        UpdateReplacements(merged.Replacements);
+        if (mergedWords.Added > 0 || mergedWords.Updated > 0)
+        {
+            UpdateReplacements(mergedWords.Replacements);
 
-        // UpdateReplacements reports its own save failure and leaves the list untouched; announce
-        // success only when the merge actually landed.
-        if (!ReferenceEquals(Replacements, merged.Replacements)) { return; }
+            // UpdateReplacements reports its own save failure and leaves the list untouched;
+            // announce success only when the merge actually landed.
+            if (!ReferenceEquals(Replacements, mergedWords.Replacements)) { return; }
+        }
+
+        if ((mergedSnippets.Added > 0 || mergedSnippets.Updated > 0) && SnippetsProblem is null)
+        {
+            UpdateSnippets(mergedSnippets.Snippets);
+        }
 
         Notify(new DictationNotice(
             DictationNoticeKind.Info,
-            ImportSummary(merged.Added, merged.Updated)));
+            ImportSummary(totalAdded, totalUpdated)));
     }
 
     /// <summary>
@@ -249,5 +283,30 @@ public sealed partial class AppState
         }
 
         Replacements = updated;
+    }
+
+    /// <summary>The same rule as <see cref="UpdateReplacements"/>: unsaved means unchanged.</summary>
+    private void UpdateSnippets(IReadOnlyList<VoiceSnippet> updated)
+    {
+        if (SnippetsProblem is ReplacementsStore.Problem problem)
+        {
+            Notify(new DictationNotice(DictationNoticeKind.Warning, problem.Message));
+            return;
+        }
+
+        try
+        {
+            snippetsStore.Save(updated);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Notify(DictationNotice.ForException(
+                DictationNoticeKind.Failure,
+                "Voice snippets weren't saved",
+                error));
+            return;
+        }
+
+        Snippets = updated;
     }
 }

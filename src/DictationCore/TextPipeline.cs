@@ -160,11 +160,12 @@ public static class TrailingCommandParser
 /// | 6.5 | spoken lists                 | "bullet point", "новый пункт" -> Markdown bullets; prose mode only, spans untouched |
 /// | 7 | typography-fold                | 12 characters, no spans                                                      |
 /// | 8 | polisher                       | spaces, punctuation, first letter - outside of spans                         |
+/// | 8.5 | voice snippets               | spoken trigger -> exact text, outside of spans; a take that is only a trigger loses its period |
 /// | 9 | materialize NewLine            | strictly last: the polisher trims the line break                             |
 /// </code>
 ///
-/// Snippets, when they come, stand at stage 6 too, after cleanup and before
-/// typography, and the span gate will pick them up itself.
+/// Snippets stand after the polisher so links, e-mail addresses, templates and exact casing
+/// reach the output untouched.
 ///
 /// The key to the entire protection model: <b>exact replacement comes before spans exist
 /// at all</b>. This is the rule "the clear will of a person is higher than the protection of a
@@ -214,12 +215,14 @@ public sealed record TextPipeline : ITextProcessing
 
     public TextPipeline(
         IReadOnlyList<DictionaryReplacement>? replacements = null,
+        IReadOnlyList<VoiceSnippet>? snippets = null,
         bool allowPressReturnCommand = false,
         bool phoneticMatching = true,
         bool spokenCorrections = true,
         PromptMode mode = PromptMode.Verbatim)
     {
         this.replacements = replacements ?? [];
+        this.snippets = snippets ?? [];
         this.allowPressReturnCommand = allowPressReturnCommand;
         this.phoneticMatching = phoneticMatching;
         this.spokenCorrections = spokenCorrections;
@@ -227,6 +230,7 @@ public sealed record TextPipeline : ITextProcessing
     }
 
     private readonly IReadOnlyList<DictionaryReplacement> replacements;
+    private readonly IReadOnlyList<VoiceSnippet> snippets;
     private readonly bool allowPressReturnCommand;
 
     /// <summary>
@@ -293,7 +297,14 @@ public sealed record TextPipeline : ITextProcessing
             listed,
             ProtectedSpanDetector.Detect(listed));
         // Stage 8: polisher (recalculates spans itself).
-        return (afterDictionary, TranscriptPolisher.Polish(folded));
+        string polished = TranscriptPolisher.Polish(folded);
+        // Stage 8.5: voice snippets expand verbatim outside spans so URLs,
+        // e-mail addresses, templates, and exact casing survive untouched.
+        string expanded = VoiceSnippets.Apply(
+            snippets,
+            polished,
+            ProtectedSpanDetector.Detect(polished));
+        return (afterDictionary, expanded);
     }
 
     public Output Process(string recognized) => Run(recognized).Output;

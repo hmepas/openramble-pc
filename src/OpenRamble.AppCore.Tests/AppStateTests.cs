@@ -938,6 +938,74 @@ public sealed class AppStateTests : IDisposable
         Assert.Contains("Imported 1 phrase", fresh.LastNotice?.Message);
     }
 
+    /// <summary>Ported from upstream <c>testVoiceSnippetsPersistAndRoundTripInDictionaryExport</c>.</summary>
+    [Fact]
+    public void VoiceSnippetsPersistAndRoundTripInDictionaryExport()
+    {
+        AppState state = harness.MakeState();
+        state.AddSnippet("my calendar", "https://cal.com/mik");
+        state.AddReplacement("центр", "Sentry");
+        Assert.Equal(["my calendar"], state.Snippets.Select(snippet => snippet.Trigger));
+
+        AppState relaunched = harness.MakeState();
+        Assert.Equal(["https://cal.com/mik"], relaunched.Snippets.Select(snippet => snippet.Expansion));
+
+        byte[] data = state.ExportedDictionary();
+        File.Delete(ReplacementsPath);
+        File.Delete(Path.Combine(harness.Paths.Support(), "snippets.json"));
+        AppState fresh = harness.MakeState();
+        Assert.Empty(fresh.Snippets);
+
+        fresh.ImportDictionary(data);
+
+        Assert.Equal(["Sentry"], fresh.Replacements.Select(replacement => replacement.Written));
+        Assert.Equal(["my calendar"], fresh.Snippets.Select(snippet => snippet.Trigger));
+        Assert.Equal(["https://cal.com/mik"], fresh.Snippets.Select(snippet => snippet.Expansion));
+        Assert.Contains("Imported 2 phrases", fresh.LastNotice?.Message);
+
+        fresh.RemoveSnippets([0]);
+        Assert.Empty(fresh.Snippets);
+        Assert.Empty(harness.MakeState().Snippets);
+    }
+
+    [Fact]
+    public void AddingAKnownTriggerReplacesItsText()
+    {
+        AppState state = harness.MakeState();
+        state.AddSnippet("sign off", "Best");
+        state.AddSnippet("Sign Off ", "Best,\nPavel");
+
+        VoiceSnippet only = Assert.Single(state.Snippets);
+        Assert.Equal("Best,\nPavel", only.Expansion);
+    }
+
+    [Fact]
+    public void SnippetsOnlyImportLandsWithoutTouchingTheDictionary()
+    {
+        AppState source = harness.MakeState();
+        source.AddSnippet("my email", "hi@example.com");
+        byte[] data = source.ExportedDictionary();
+        source.RemoveSnippets([0]);
+
+        AppState state = harness.MakeState();
+        state.ImportDictionary(data);
+
+        Assert.Empty(state.Replacements);
+        Assert.Equal(["hi@example.com"], state.Snippets.Select(snippet => snippet.Expansion));
+    }
+
+    [Fact]
+    public async Task SnippetExpandsInADictation()
+    {
+        harness.Transcription.Text = "My email.";
+        AppState state = await ReadyState();
+        state.AddSnippet("my email", "hi@example.com");
+
+        await DictateOnce(state);
+
+        Assert.Equal("hi@example.com", harness.Inserter.InsertedTexts[^1]);
+    }
+
     [Fact]
     public async Task Scenario062()
     {

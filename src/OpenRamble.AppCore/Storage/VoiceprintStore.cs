@@ -42,7 +42,26 @@ public sealed class VoiceprintStore
     /// <summary>Version number only, read first - see <see cref="ReplacementsStore"/>.</summary>
     private sealed record VersionProbe(int Version);
 
-    public Load Read()
+    public Load Read() => Read(setAsideUnreadable: true);
+
+    /// <summary>
+    /// The saved voiceprints without writing anything, for the command line, which only reads
+    /// them: none when the file is missing, cannot be read, or was written by a newer version.
+    /// Unreadable data is left for the app to set aside.
+    /// </summary>
+    public IReadOnlyList<Voiceprint> ReadOnly()
+    {
+        try
+        {
+            return Read(setAsideUnreadable: false).Voiceprints;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    private Load Read(bool setAsideUnreadable)
     {
         byte[] data;
         try
@@ -61,7 +80,7 @@ public sealed class VoiceprintStore
         VersionProbe? probe = TryDeserialize<VersionProbe>(data);
         if (probe is null || probe.Version < 1)
         {
-            return new Load([], new ReplacementsStore.Problem.Unreadable(Quarantine(data)));
+            return new Load([], new ReplacementsStore.Problem.Unreadable(setAsideUnreadable ? Quarantine(data) : path));
         }
 
         if (probe.Version > CurrentVersion)
@@ -72,7 +91,7 @@ public sealed class VoiceprintStore
         Envelope? envelope = TryDeserialize<Envelope>(data);
         if (envelope?.Items is null || envelope.Items.Any(item => item?.Name is null || item.Embedding is null))
         {
-            return new Load([], new ReplacementsStore.Problem.Unreadable(Quarantine(data)));
+            return new Load([], new ReplacementsStore.Problem.Unreadable(setAsideUnreadable ? Quarantine(data) : path));
         }
 
         return new Load(envelope.Items, null);

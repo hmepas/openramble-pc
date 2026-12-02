@@ -50,6 +50,7 @@ public static class CommandLineTool
         Environment:
           OPENRAMBLE_MODELS_ROOT  model install root (the app's data folder by default)
           OPENRAMBLE_SUPPORT_ROOT folder holding the app's data folder, for `meetings`
+                                  and the voices --diarize names
         """;
 
     /// <summary>
@@ -121,6 +122,7 @@ public static class CommandLineTool
         string modelsRoot = Environment.GetEnvironmentVariable("OPENRAMBLE_MODELS_ROOT") ?? paths.Models();
         string directory = ResolveEngineDirectory(options.ModelDirectory, modelsRoot);
         (string Segmentation, string Embedding)? speakerModel = options.Diarize ? ResolveSpeakerModel(modelsRoot) : null;
+        IReadOnlyList<Voiceprint> voiceprints = options.Diarize ? new VoiceprintStore(VoiceprintsFile()).ReadOnly() : [];
         if (options.CheckModel)
         {
             Diagnostic("Model is installed and available.");
@@ -152,6 +154,10 @@ public static class CommandLineTool
         using SpeakerDiarizer? diarizer = speakerModel is { } speakerFolders
             ? new SpeakerDiarizer(speakerFolders.Segmentation, speakerFolders.Embedding, priority)
             : null;
+        // Only worth the extra network runs when there is a voiceprint to match.
+        using SpeakerEmbedder? embedder = speakerModel is { } embeddingFolders && voiceprints.Count > 0
+            ? new SpeakerEmbedder(embeddingFolders.Embedding, priority)
+            : null;
         try
         {
             await transcriber.Prepare(directory).ConfigureAwait(false);
@@ -169,22 +175,28 @@ public static class CommandLineTool
                             _ => throw new InvalidOperationException(),
                         };
                         IReadOnlyList<SpeakerTurn>? speakers = null;
+                        IReadOnlyDictionary<string, string>? speakerNames = null;
                         if (diarizer is not null)
                         {
                             Diagnostic("Identifying speakers…");
                             float[] samples = await Task.Run(() => ReadAll(job.Input), cancellationToken).ConfigureAwait(false);
                             speakers = await diarizer.Diarize(samples, cancellationToken: cancellationToken).ConfigureAwait(false);
+                            if (embedder is not null)
+                            {
+                                speakerNames = await SpeakerNames(samples, speakers, voiceprints, embedder.Embed, cancellationToken)
+                                    .ConfigureAwait(false);
+                            }
                         }
 
                         if (job.Output is { } destination)
                         {
-                            options.Format.Write(transcript, destination, speakers);
+                            options.Format.Write(transcript, destination, speakers, speakerNames);
                             Diagnostic($"Saved: {destination}");
                         }
                         else
                         {
                             using Stream stdout = Console.OpenStandardOutput();
-                            stdout.Write(options.Format.Render(transcript, speakers));
+                            stdout.Write(options.Format.Render(transcript, speakers, speakerNames));
                             stdout.Flush();
                         }
                     }
@@ -307,6 +319,36 @@ public static class CommandLineTool
         }
 
         return (folders[0], folders[1]);
+    }
+
+    /// <summary>
+    /// The app's saved voiceprints file. <c>OPENRAMBLE_SUPPORT_ROOT</c> stands in for the data
+    /// root, as for <c>meetings</c>. The command line only reads it: naming a voice is the app's.
+    /// </summary>
+    internal static string VoiceprintsFile() =>
+        Path.Combine(
+            (Environment.GetEnvironmentVariable(MeetingsCommand.SupportRootVariable) is { Length: > 0 } root
+                ? new AppPaths(root)
+                : AppPaths.Standard()).Support(),
+            "voiceprints.json");
+
+    /// <summary>
+    /// Upstream's <c>matchVoiceprints</c> after <c>--diarize</c>: each diarized speaker's voice
+    /// against the saved voiceprints, by speaker ID. Unmatched speakers are left out and keep
+    /// their <c>Speaker N</c>.
+    /// </summary>
+    internal static async Task<IReadOnlyDictionary<string, string>> SpeakerNames(
+        float[] samples,
+        IReadOnlyList<SpeakerTurn> turns,
+        IReadOnlyList<Voiceprint> voiceprints,
+        Func<float[], IReadOnlyList<SpeakerTurn>, CancellationToken, Task<IReadOnlyDictionary<int, float[]>>> embed,
+        CancellationToken cancellationToken)
+    {
+        if (voiceprints.Count == 0 || turns.Count == 0) { return new Dictionary<string, string>(); }
+        IReadOnlyDictionary<int, float[]> embeddings = await embed(samples, turns, cancellationToken).ConfigureAwait(false);
+        return Voiceprints.Match(
+            embeddings.ToDictionary(pair => SpeakerAttribution.SpeakerId(pair.Key), pair => pair.Value, StringComparer.Ordinal),
+            voiceprints);
     }
 
     /// <summary>The whole file as 16 kHz mono, for the diarizer, which needs all of it at once.</summary>

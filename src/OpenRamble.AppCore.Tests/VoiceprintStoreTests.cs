@@ -91,4 +91,26 @@ public sealed class VoiceprintStoreTests : IDisposable
         Assert.Equal(2, Assert.IsType<ReplacementsStore.Problem.WrittenByNewerVersion>(loaded.Problem).Version);
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)!, "*.unreadable.*"));
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{ not json")]
+    [InlineData("{\"version\":2,\"items\":[]}")]
+    public void ReadingOnlyGivesNoneForAMissingOrUnusableFileAndWritesNothing(string? json)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (json is not null) { File.WriteAllText(path, json); }
+
+        Assert.Empty(store.ReadOnly());
+        Assert.Equal(json is null ? [] : [path], Directory.GetFiles(Path.GetDirectoryName(path)!));
+    }
+
+    [Fact]
+    public void ReadingOnlyGivesTheSavedVoiceprints()
+    {
+        var anna = new Voiceprint(Guid.NewGuid(), "Anna", [0.6f, -0.8f], 2, DateTimeOffset.FromUnixTimeSeconds(1_700_000_123));
+        store.Save([anna]);
+
+        Assert.Equal("Anna", Assert.Single(store.ReadOnly()).Name);
+    }
 }

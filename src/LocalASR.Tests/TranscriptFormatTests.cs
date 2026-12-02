@@ -72,6 +72,41 @@ public sealed class TranscriptFormatTests : IDisposable
         Assert.False(JsonDocument.Parse(TranscriptFormat.Json.Render(transcript)).RootElement.TryGetProperty("segments", out _));
     }
 
+    /// <summary>Upstream 0.47: a speaker a saved voiceprint matched goes by its name, the others by their ID.</summary>
+    [Fact]
+    public void MatchedSpeakersGoByTheirNameInEveryFormat()
+    {
+        var transcript = new FileTranscript(
+            "Hi there. Hello back.",
+            [
+                new ASRResult.Word("Hi", TimeSpan.FromSeconds(0), TimeSpan.FromSeconds(0.5)),
+                new ASRResult.Word("there.", TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(1)),
+                new ASRResult.Word("Hello", TimeSpan.FromSeconds(1.2), TimeSpan.FromSeconds(1.6)),
+                new ASRResult.Word("back.", TimeSpan.FromSeconds(1.6), TimeSpan.FromSeconds(2)),
+            ],
+            TimeSpan.FromSeconds(3),
+            TimeSpan.FromSeconds(0.1));
+        SpeakerTurn[] turns = [new(0, 1.1, 0), new(1.1, 2, 1)];
+        var names = new Dictionary<string, string> { ["Speaker 2"] = "Анна" };
+        string Render(TranscriptFormat format) => Encoding.UTF8.GetString(format.Render(transcript, turns, names));
+
+        Assert.Equal("Speaker 1: Hi there.\nАнна: Hello back.\n", Render(TranscriptFormat.Txt));
+        Assert.Equal(
+            "1\n00:00:00,000 --> 00:00:01,000\nSpeaker 1: Hi there.\n\n2\n00:00:01,200 --> 00:00:02,000\nАнна: Hello back.\n\n",
+            Render(TranscriptFormat.Srt));
+        Assert.Equal(
+            "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nSpeaker 1: Hi there.\n\n00:00:01.200 --> 00:00:02.000\nАнна: Hello back.\n\n",
+            Render(TranscriptFormat.Vtt));
+
+        using JsonDocument json = JsonDocument.Parse(Render(TranscriptFormat.Json));
+        Assert.Equal(
+            ["Speaker 1", "Speaker 1", "Анна", "Анна"],
+            json.RootElement.GetProperty("words").EnumerateArray().Select(word => word.GetProperty("speaker").GetString()));
+        Assert.Equal(
+            ["Speaker 1", "Анна"],
+            json.RootElement.GetProperty("segments").EnumerateArray().Select(segment => segment.GetProperty("speaker").GetString()));
+    }
+
     [Fact]
     public void SubtitleTimeCarriesAcrossMinutesAndPreservesUnicode()
     {

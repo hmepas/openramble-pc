@@ -37,14 +37,15 @@ public sealed partial class OreAdapter : IASREngineAdapting
     private readonly int threadCount;
 
     /// <summary>
-    /// <paramref name="threadCount"/> of zero (the default) lets the engine choose: as many
-    /// threads as the machine has processors, at most four - what upstream's desktop core and
-    /// Intel Mac ship. The engine's threads never wait for one another, so a busy machine slows a
-    /// recognition down without stalling it.
+    /// <paramref name="threadCount"/> defaults to the same count transcribe.cpp runs with - half
+    /// the processors, at most eight. Upstream lets the engine pick (at most four); on a 16-core
+    /// desktop eight threads recognized a take about 1.6x faster than four. Zero still hands the
+    /// choice to the engine. The engine's threads never wait for one another, so a busy machine
+    /// slows a recognition down without stalling it.
     /// </summary>
-    public OreAdapter(int threadCount = 0)
+    public OreAdapter(int? threadCount = null)
     {
-        this.threadCount = Math.Max(0, threadCount);
+        this.threadCount = Math.Max(0, threadCount ?? TranscribeCppAdapter.DefaultThreadCount);
     }
 
     /// <summary>Is the model loaded right now? Test seam for the load/unload cycle.</summary>

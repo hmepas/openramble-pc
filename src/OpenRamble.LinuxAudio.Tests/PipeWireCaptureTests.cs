@@ -89,6 +89,76 @@ public sealed class PipeWireCaptureTests : IDisposable
         Assert.NotNull(await capture.StartupLatency());
     }
 
+    /// <summary>
+    /// The take's microphone is asked about after its first frame, for the source the recorder
+    /// was pointed at, and off the start's path: the start does not wait for it, and a lookup that
+    /// throws leaves the microphone unknown without touching the take.
+    /// </summary>
+    [Fact]
+    public async Task TheMicrophoneIsLookedUpAfterTheFirstFrameAndAFailureIsUnknown()
+    {
+        var recorder = new FakeRecorderProcess();
+        var asked = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var headset = new TakeMicrophone(MicrophoneKind.Bluetooth, 16_000);
+        using (var capture = new PipeWireCapture(
+            takes,
+            _ => recorder,
+            resolveMicrophone: target =>
+            {
+                asked.TrySetResult(target);
+                return headset;
+            }))
+        {
+            capture.PreferredDeviceUid = "bluez_input.headset";
+            await capture.StartRecording(7, null);
+            Assert.False(asked.Task.IsCompleted, "nothing is asked before the first frame");
+            Assert.Null(await capture.Microphone(7));
+
+            recorder.Feed(new float[1_600]);
+            Assert.True(await capture.WaitForFirstFrame().WaitAsync(Patience));
+            Assert.Equal("bluez_input.headset", await asked.Task.WaitAsync(Patience));
+            await capture.StopRecording(7);
+
+            Assert.Equal(headset, await Eventually(() => capture.Microphone(7)));
+            Assert.Null(await capture.Microphone(8));
+        }
+
+        var failing = new FakeRecorderProcess();
+        var thrown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var broken = new PipeWireCapture(
+            takes,
+            _ => failing,
+            resolveMicrophone: _ =>
+            {
+                thrown.TrySetResult();
+                throw new InvalidOperationException("no server");
+            });
+        AudioCaptureError? failure = null;
+        broken.Failed = (_, error) => failure = error;
+        await broken.StartRecording(9, null);
+        failing.Feed(new float[1_600]);
+        Assert.True(await broken.WaitForFirstFrame().WaitAsync(Patience));
+        await thrown.Task.WaitAsync(Patience);
+        (_, TimeSpan duration) = await broken.StopRecording(9);
+
+        Assert.Equal(TimeSpan.FromSeconds(0.1), duration);
+        Assert.Null(await broken.Microphone(9));
+        Assert.Null(failure);
+    }
+
+    private static async Task<T?> Eventually<T>(Func<Task<T?>> read)
+        where T : class
+    {
+        long started = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(started) < Patience)
+        {
+            if (await read() is { } value) { return value; }
+            await Task.Delay(10);
+        }
+
+        return null;
+    }
+
     [Fact]
     public async Task TheLevelIsAPeakAndNeverTheSamples()
     {

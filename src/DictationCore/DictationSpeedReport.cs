@@ -56,6 +56,12 @@ public readonly record struct MonotonicInstant(long Timestamp)
 /// How long the microphone was coming up before the first frame. It is not counted from
 /// the release - it is a warm-up before the phrase, not after it.
 /// </param>
+/// <param name="Microphone">
+/// Which kind of microphone that was, and the rate it delivered. A slow start reads differently
+/// on a Bluetooth headset than on a built-in microphone. <c>null</c> from a capture that does not
+/// know its device. Last, after <paramref name="ToFirstRead"/>, so the positional callers stay as
+/// they were.
+/// </param>
 /// <param name="Phases">
 /// Where <paramref name="ToRecognizedText"/> actually went. <c>null</c> only for a report built
 /// without the breakdown; a stage that did not run is absent inside it.
@@ -70,7 +76,8 @@ public sealed record DictationSpeedReport(
     TimeSpan? ToClipboardRestored = null,
     TimeSpan? MicrophoneStartup = null,
     DictationPhaseBreakdown? Phases = null,
-    TimeSpan? ToFirstRead = null);
+    TimeSpan? ToFirstRead = null,
+    TakeMicrophone? Microphone = null);
 
 /// <summary>
 /// Which causal stage of a finished take owned the wait.

@@ -158,6 +158,18 @@ public sealed class DictationLogFile : IDisposable
         public int? FreezeMilliseconds { get; init; }
 
         /// <summary>
+        /// How the take's microphone is attached: one of four case names. No field here can hold
+        /// the device's name, which is often a person's.
+        /// </summary>
+        public MicrophoneKind? MicrophoneKind { get; init; }
+
+        /// <summary>
+        /// The rate the device itself delivered, in Hz, before the conversion to 16 kHz: a
+        /// Bluetooth headset's call profile shows here.
+        /// </summary>
+        public int? MicrophoneSampleRate { get; init; }
+
+        /// <summary>
         /// The capture accepting the start → its first frame. Not key-down → speech: the device's
         /// own warm-up comes after it.
         /// </summary>
@@ -198,6 +210,8 @@ public sealed class DictationLogFile : IDisposable
                 FreezeMilliseconds = Milliseconds(phases.CaptureFreeze.TotalSeconds),
                 ReadableMilliseconds = Optional(phases.RecordingReadable),
                 PreparationMilliseconds = Optional(phases.EnginePreparation),
+                MicrophoneKind = report.Microphone?.Kind,
+                MicrophoneSampleRate = report.Microphone?.SampleRate,
                 MicrophoneStartupMilliseconds = Optional(report.MicrophoneStartup),
                 PasteMilliseconds = Optional(report.ToPasteDispatched),
                 ReadMilliseconds = Optional(report.ToFirstRead),
@@ -501,7 +515,8 @@ public sealed class DictationLogFile : IDisposable
             || !Enum.IsDefined(entry.Event)
             || (entry.Stage is { } stage && !Enum.IsDefined(stage))
             || (entry.FallbackReason is { } reason && !Enum.IsDefined(reason))
-            || (entry.FailureReason is { } failure && !Enum.IsDefined(failure)))
+            || (entry.FailureReason is { } failure && !Enum.IsDefined(failure))
+            || (entry.Recognition?.MicrophoneKind is { } kind && !Enum.IsDefined(kind)))
         {
             return null;
         }

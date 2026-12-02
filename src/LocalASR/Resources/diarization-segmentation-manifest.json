@@ -1,0 +1,15 @@
+{
+  "modelID": "sherpa-onnx-pyannote-segmentation-3-0",
+  "repository": "csukuangfj/sherpa-onnx-pyannote-segmentation-3-0",
+  "revision": "9403a6902bb58e3d5ae8c7e77c3422de279db2e0",
+  "fluidAudioVersion": "1.13.5",
+  "quantization": "FP32",
+  "license": "MIT",
+  "files": [
+    {
+      "path": "model.onnx",
+      "byteCount": 5992913,
+      "sha256": "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079"
+    }
+  ]
+}

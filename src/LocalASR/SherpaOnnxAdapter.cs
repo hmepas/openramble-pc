@@ -61,7 +61,8 @@ public enum EncoderPrecision
 public sealed record TokenTiming(string Token, double StartTime, double EndTime, double? Confidence = null);
 
 /// <summary>
-/// The only place in the entire project where sherpa-onnx is imported.
+/// The only place in the entire project where sherpa-onnx is imported for recognition
+/// (<see cref="SpeakerDiarizer"/> imports it for diarization).
 ///
 /// Everything else - including the dictation controller and its tests - works through
 /// <see cref="IASREngineAdapting"/> from DictationCore. If the library API moves, only this

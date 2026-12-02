@@ -15,7 +15,8 @@
     <!--
       The recognition engine. Allowed in LocalASR and nowhere else: DictationCore knows
       only `IASREngineAdapting`, and the single file that may name this package is
-      SherpaOnnxAdapter.cs - the same rule the Swift package states for FluidAudio.
+      SherpaOnnxAdapter.cs (and SpeakerDiarizer.cs for diarization) - the same rule the Swift
+      package states for FluidAudio.
 
       Pinned exactly, like the Swift package pins FluidAudio to a commit: a moved version
       must not change what a release build recognizes. The id is a metapackage; it brings
@@ -42,6 +43,10 @@
                       LogicalName="LocalASR.Resources.ultra-model-manifest.json" />
     <EmbeddedResource Include="Resources/vocabulary-manifest.json"
                       LogicalName="LocalASR.Resources.vocabulary-manifest.json" />
+    <EmbeddedResource Include="Resources/diarization-segmentation-manifest.json"
+                      LogicalName="LocalASR.Resources.diarization-segmentation-manifest.json" />
+    <EmbeddedResource Include="Resources/speaker-embedding-manifest.json"
+                      LogicalName="LocalASR.Resources.speaker-embedding-manifest.json" />
   </ItemGroup>
 
 </Project>

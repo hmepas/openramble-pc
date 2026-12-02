@@ -160,6 +160,12 @@ public sealed class AppEnvironment
     public IRecordingAudioCompressor? RecordingCompressor { get; init; }
 
     /// <summary>
+    /// Finds the speakers in 16 kHz mono samples. <c>null</c> - sherpa-onnx's diarization over
+    /// the installed speaker model (<see cref="SpeakerDiarizer"/>); a test answers with turns.
+    /// </summary>
+    public Func<float[], CancellationToken, Task<IReadOnlyList<SpeakerTurn>>>? DiarizeSpeakers { get; init; }
+
+    /// <summary>
     /// Builds the recorder for a meeting or voice note. <c>null</c> - no recording on this
     /// platform: <see cref="AppState.CanRecord"/> is false and the record actions do nothing.
     /// </summary>

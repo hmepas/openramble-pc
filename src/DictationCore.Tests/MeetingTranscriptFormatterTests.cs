@@ -157,6 +157,51 @@ public class MeetingTranscriptFormatterTests
         Assert.DoesNotContain("You", spoken, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Upstream 0.47: a diarized utterance is labelled with its speaker's given name, else its
+    /// ID, in every format - an import too, which otherwise has no names; the rest keep the
+    /// channel's name.
+    /// </summary>
+    [Fact]
+    public void DiarizedSpeakersAreLabelledByNameOrIdInEveryFormat()
+    {
+        MeetingUtterance[] diarized =
+        [
+            new(MeetingChannel.Microphone, 0, 1, "Hi all."),
+            new(MeetingChannel.System, 2, 3, "Hello.", speakerId: "Speaker 1"),
+            new(MeetingChannel.System, 4, 5, "Morning.", speakerId: "Speaker 2"),
+        ];
+        var names = new Dictionary<string, string> { ["Speaker 2"] = "Anna" };
+
+        Assert.Equal(
+            "You · 00:00:00\nHi all.\n\nSpeaker 1 · 00:00:02\nHello.\n\nAnna · 00:00:04\nMorning.",
+            MeetingTranscriptFormatter.PlainText(diarized, speakerNames: names));
+        Assert.EndsWith(
+            "**You** · 00:00:00\nHi all.\n\n**Speaker 1** · 00:00:02\nHello.\n\n**Anna** · 00:00:04\nMorning.\n",
+            MeetingTranscriptFormatter.Markdown(diarized, "T", "S", speakerNames: names),
+            StringComparison.Ordinal);
+        // Without speakers (an import), only the diarized lines carry a name.
+        Assert.Equal(
+            "00:00:00\nHi all.\n\nSpeaker 1 · 00:00:02\nHello.\n\nSpeaker 2 · 00:00:04\nMorning.",
+            MeetingTranscriptFormatter.PlainText(diarized, speakers: false));
+
+        MeetingRecordingMetadata meeting = MeetingRecordingMetadata.Create(
+            DateTimeOffset.UnixEpoch,
+            new SystemAudioSummary(wasRequested: true));
+        meeting.SpeakerNames = names;
+        string agent = MeetingTranscriptFormatter.AgentMarkdown(meeting, diarized);
+        Assert.Contains("- **Speakers:** You, Speaker 1, Anna\n", agent, StringComparison.Ordinal);
+        Assert.EndsWith("**Anna** · 00:00:04\nMorning.\n", agent, StringComparison.Ordinal);
+
+        MeetingRecordingMetadata import = MeetingRecordingMetadata.Create(
+            DateTimeOffset.UnixEpoch,
+            new SystemAudioSummary(),
+            importLanguage: RecordingImportLanguage.Automatic);
+        string imported = MeetingTranscriptFormatter.AgentMarkdown(import, diarized);
+        Assert.Contains("- **Speakers:** Speaker 1, Speaker 2\n", imported, StringComparison.Ordinal);
+        Assert.Contains("**00:00:00**\nHi all.", imported, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(RecordingCaptureKind.Screen, true, "Screen recording")]
     [InlineData(RecordingCaptureKind.Audio, false, "Voice note")]

@@ -108,6 +108,7 @@ public sealed partial class AppState
     public async Task RefreshModelState()
     {
         if (store is null) { return; }
+        await RefreshSpeakerModelState().ConfigureAwait(false);
 
         // While an installation is running, inspecting the disk would reset the state to "model
         // not installed": there is no ready marker yet. Progress would vanish from the screen

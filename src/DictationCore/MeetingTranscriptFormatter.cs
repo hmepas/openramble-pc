@@ -23,18 +23,21 @@ public static class MeetingTranscriptFormatter
 
     /// <param name="speakers">
     /// <c>false</c> for an imported file: its one stream of sound is on the microphone's channel,
-    /// and it is not "You" - who speaks in a file is not something the app knows.
+    /// and it is not "You" - who speaks in a file is not something the app knows. A diarized
+    /// utterance is labelled with its speaker either way.
     /// </param>
+    /// <param name="speakerNames">Names given to diarized speakers, by speaker ID.</param>
     public static string PlainText(
         IEnumerable<MeetingUtterance> utterances,
         IReadOnlyDictionary<MeetingChannel, string>? names = null,
-        bool speakers = true) =>
+        bool speakers = true,
+        IReadOnlyDictionary<string, string>? speakerNames = null) =>
         string.Join(
             "\n\n",
             Ordered(utterances).Select(utterance =>
             {
-                string heading = speakers
-                    ? $"{Name(utterance.Channel, names)} · {Timestamp(utterance.Start)}"
+                string heading = speakers || utterance.SpeakerId is not null
+                    ? $"{SpeakerDisplayName(utterance, names, speakerNames)} · {Timestamp(utterance.Start)}"
                     : Timestamp(utterance.Start);
                 return $"{heading}\n{Body(utterance)}";
             }));
@@ -50,14 +53,15 @@ public static class MeetingTranscriptFormatter
         string subtitle,
         string? note = null,
         IReadOnlyDictionary<MeetingChannel, string>? names = null,
-        bool speakers = true)
+        bool speakers = true,
+        IReadOnlyDictionary<string, string>? speakerNames = null)
     {
         List<string> lines = [$"# {title}", string.Empty, subtitle, string.Empty, ProvenanceLine];
         if (note is not null) { lines.AddRange([string.Empty, $"> {note}"]); }
         foreach (MeetingUtterance utterance in Ordered(utterances))
         {
-            string heading = speakers
-                ? $"**{Name(utterance.Channel, names)}** · {Timestamp(utterance.Start)}"
+            string heading = speakers || utterance.SpeakerId is not null
+                ? $"**{SpeakerDisplayName(utterance, names, speakerNames)}** · {Timestamp(utterance.Start)}"
                 : $"**{Timestamp(utterance.Start)}**";
             lines.AddRange([string.Empty, heading, Body(utterance)]);
         }
@@ -70,8 +74,8 @@ public static class MeetingTranscriptFormatter
     /// speaker-labelled transcript (upstream <c>agentMarkdown</c>).
     /// </summary>
     /// <remarks>
-    /// Upstream also inserts the on-device summary and diarized speaker names; this port has
-    /// neither, so speakers are the channels' names and there is no summary section.
+    /// Upstream also inserts the on-device summary; this port has none, so there is no summary
+    /// section.
     /// </remarks>
     public static string AgentMarkdown(
         MeetingRecordingMetadata metadata,
@@ -96,9 +100,16 @@ public static class MeetingTranscriptFormatter
             $"- **Duration:** {Timestamp(metadata.Duration)}",
             $"- **Type:** {kind}",
         ];
-        if (speakers && ordered.Count > 0)
+        List<string> labels =
+        [
+            .. ordered
+                .Where(utterance => speakers || utterance.SpeakerId is not null)
+                .Select(utterance => SpeakerDisplayName(utterance, names, metadata.SpeakerNames))
+                .Distinct(),
+        ];
+        if (labels.Count > 0)
         {
-            lines.Add($"- **Speakers:** {string.Join(", ", ordered.Select(utterance => Name(utterance.Channel, names)).Distinct())}");
+            lines.Add($"- **Speakers:** {string.Join(", ", labels)}");
         }
 
         lines.AddRange([string.Empty, "## Transcript"]);
@@ -109,14 +120,26 @@ public static class MeetingTranscriptFormatter
 
         foreach (MeetingUtterance utterance in ordered)
         {
-            string line = speakers
-                ? $"**{Name(utterance.Channel, names)}** · {Timestamp(utterance.Start)}"
+            string line = speakers || utterance.SpeakerId is not null
+                ? $"**{SpeakerDisplayName(utterance, names, metadata.SpeakerNames)}** · {Timestamp(utterance.Start)}"
                 : $"**{Timestamp(utterance.Start)}**";
             lines.AddRange([string.Empty, line, Body(utterance)]);
         }
 
         return string.Join("\n", lines) + "\n";
     }
+
+    /// <summary>
+    /// Who said this: the diarized speaker's given name, else its ID (<c>"Speaker 2"</c>), else
+    /// the channel's name (upstream <c>speakerDisplayName</c>).
+    /// </summary>
+    public static string SpeakerDisplayName(
+        MeetingUtterance utterance,
+        IReadOnlyDictionary<MeetingChannel, string>? names = null,
+        IReadOnlyDictionary<string, string>? speakerNames = null) =>
+        utterance.SpeakerId is { } speakerId
+            ? speakerNames is not null && speakerNames.TryGetValue(speakerId, out string? given) ? given : speakerId
+            : Name(utterance.Channel, names);
 
     /// <summary><c>hh:mm:ss</c>, always three fields, so a column of them lines up.</summary>
     public static string Timestamp(double seconds)

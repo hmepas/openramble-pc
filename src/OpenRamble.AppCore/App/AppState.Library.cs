@@ -124,6 +124,9 @@ public sealed partial class AppState
             lock (gate) { loadedTranscripts.Remove(id); }
             ReloadRecordings();
             TranscriptChanged?.Invoke(id);
+            // Only an import: a meeting is diarized before its WAV is compacted, and this also
+            // runs after a compaction a quit interrupted.
+            if (FindRecording(id)?.IsImported == true) { _ = IdentifySpeakersIfWanted(id); }
         };
         made.OnFailure = HandleImportFailure;
         importer = made;
@@ -287,10 +290,14 @@ public sealed partial class AppState
     {
         IReadOnlyList<MeetingUtterance> utterances = Transcript(id);
         if (utterances.Count == 0) { return; }
-        bool imported = Recordings.FirstOrDefault(recording => recording.Id == id)?.IsImported ?? false;
+        MeetingRecordingMetadata? recording = FindRecording(id);
+        bool imported = recording?.IsImported ?? false;
         try
         {
-            clipboard?.Copy(MeetingTranscriptFormatter.PlainText(utterances, speakers: !imported));
+            clipboard?.Copy(MeetingTranscriptFormatter.PlainText(
+                utterances,
+                speakers: !imported,
+                speakerNames: recording?.SpeakerNames));
         }
         catch (Exception error) when (error is InvalidOperationException or ExternalException)
         {
@@ -374,6 +381,7 @@ public sealed partial class AppState
                 // Only once it is gone: a recording the Trash refused keeps its transcript coming.
                 importer?.Cancel(id);
                 CancelTranscription(id);
+                CancelIdentifyingSpeakers(id);
                 lock (gate) { loadedTranscripts.Remove(id); }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)

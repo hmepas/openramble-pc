@@ -34,17 +34,23 @@ public static class TranscriptFormats
         public string Name => format.ToString().ToLowerInvariant();
 
         /// <summary>The transcript as the bytes of a file in this format, UTF-8.</summary>
+        /// <param name="speakers">
+        /// Diarized turns (<c>--diarize</c>), or <c>null</c>. With turns, text becomes one
+        /// <c>Speaker N: ...</c> line per change of speaker, JSON words carry a <c>speaker</c> and
+        /// the turns are listed under <c>segments</c>, and a subtitle cue never spans two speakers
+        /// and starts with its speaker's name (upstream 0.47).
+        /// </param>
         /// <remarks>
         /// JSON is what Swift's <c>JSONSerialization</c> writes with sorted keys and unescaped
         /// slashes, as a value: the same keys, numbers and strings, pretty-printed with two
         /// spaces. The byte layout of the whitespace is System.Text.Json's (<c>"key": value</c>
         /// rather than Foundation's <c>"key" : value</c>), which no JSON reader sees.
         /// </remarks>
-        public byte[] Render(FileTranscript transcript) => format switch
+        public byte[] Render(FileTranscript transcript, IReadOnlyList<SpeakerTurn>? speakers = null) => format switch
         {
-            TranscriptFormat.Txt => Encoding.UTF8.GetBytes(transcript.Text + "\n"),
-            TranscriptFormat.Json => RenderJson(transcript),
-            _ => Encoding.UTF8.GetBytes(RenderSubtitles(format, transcript)),
+            TranscriptFormat.Txt => Encoding.UTF8.GetBytes(RenderText(transcript, speakers)),
+            TranscriptFormat.Json => RenderJson(transcript, speakers),
+            _ => Encoding.UTF8.GetBytes(RenderSubtitles(format, transcript, speakers)),
         };
 
         /// <summary>
@@ -57,9 +63,9 @@ public static class TranscriptFormats
         /// without overwrite is the same promise: a hard link plus unlink on Linux, which fails if
         /// the name exists, and <c>MoveFileEx</c> without <c>REPLACE_EXISTING</c> on Windows.
         /// </remarks>
-        public void Write(FileTranscript transcript, string destination)
+        public void Write(FileTranscript transcript, string destination, IReadOnlyList<SpeakerTurn>? speakers = null)
         {
-            byte[] data = format.Render(transcript);
+            byte[] data = format.Render(transcript, speakers);
             string folder = Path.GetDirectoryName(Path.GetFullPath(destination))!;
             string temporary = Path.Combine(folder, $".openramble-{Guid.NewGuid():D}.tmp");
             var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
@@ -91,7 +97,38 @@ public static class TranscriptFormats
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    private static byte[] RenderJson(FileTranscript transcript)
+    /// <summary>The label of a span: <c>Speaker N</c>, or <c>null</c> without turns or near none.</summary>
+    private static string? Speaker(IReadOnlyList<SpeakerTurn>? speakers, TimeSpan start, TimeSpan end) =>
+        speakers is { Count: > 0 } && SpeakerAttribution.SpeakerFor(start.TotalSeconds, end.TotalSeconds, speakers) is { } speaker
+            ? SpeakerAttribution.SpeakerId(speaker)
+            : null;
+
+    /// <remarks>A word no turn reaches stays with the speaker before it, or with the first speaker.</remarks>
+    private static string RenderText(FileTranscript transcript, IReadOnlyList<SpeakerTurn>? speakers)
+    {
+        if (speakers is not { Count: > 0 } || transcript.Words.Count == 0) { return transcript.Text + "\n"; }
+
+        var lines = new List<string>();
+        string? current = null;
+        var words = new List<string>();
+        foreach (ASRResult.Word word in transcript.Words)
+        {
+            string label = Speaker(speakers, word.Start, word.End) ?? current ?? SpeakerAttribution.SpeakerId(0);
+            if (current is not null && current != label && words.Count > 0)
+            {
+                lines.Add($"{current}: {string.Join(' ', words)}");
+                words.Clear();
+            }
+
+            current = label;
+            words.Add(word.Text);
+        }
+
+        if (current is not null && words.Count > 0) { lines.Add($"{current}: {string.Join(' ', words)}"); }
+        return string.Join('\n', lines) + "\n";
+    }
+
+    private static byte[] RenderJson(FileTranscript transcript, IReadOnlyList<SpeakerTurn>? speakers)
     {
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer, JsonOptions))
@@ -100,6 +137,21 @@ public static class TranscriptFormats
             writer.WriteStartObject();
             writer.WriteNumber("duration", transcript.Duration.TotalSeconds);
             writer.WriteNumber("schemaVersion", 1);
+            if (speakers is { Count: > 0 })
+            {
+                writer.WriteStartArray("segments");
+                foreach (SpeakerTurn turn in speakers)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteNumber("end", turn.End);
+                    writer.WriteString("speaker", SpeakerAttribution.SpeakerId(turn.Speaker));
+                    writer.WriteNumber("start", turn.Start);
+                    writer.WriteEndObject();
+                }
+
+                writer.WriteEndArray();
+            }
+
             writer.WriteString("text", transcript.Text);
             writer.WriteStartArray("words");
             foreach (ASRResult.Word word in transcript.Words)
@@ -107,6 +159,7 @@ public static class TranscriptFormats
                 writer.WriteStartObject();
                 if (word.Confidence is { } confidence) { writer.WriteNumber("confidence", confidence); }
                 writer.WriteNumber("end", word.End.TotalSeconds);
+                if (Speaker(speakers, word.Start, word.End) is { } label) { writer.WriteString("speaker", label); }
                 writer.WriteNumber("start", word.Start.TotalSeconds);
                 writer.WriteString("text", word.Text);
                 writer.WriteEndObject();
@@ -121,7 +174,7 @@ public static class TranscriptFormats
     }
 
     /// <remarks>Lengths count grapheme clusters, as Swift's <c>String.count</c> does.</remarks>
-    private static string RenderSubtitles(TranscriptFormat format, FileTranscript transcript)
+    private static string RenderSubtitles(TranscriptFormat format, FileTranscript transcript, IReadOnlyList<SpeakerTurn>? speakers)
     {
         var groups = new List<List<ASRResult.Word>>();
         var current = new List<ASRResult.Word>();
@@ -130,7 +183,8 @@ public static class TranscriptFormats
         {
             int length = Graphemes(word.Text);
             if (current.Count > 0
-                && (characters + length + 1 > 84
+                && (Speaker(speakers, current[0].Start, current[0].End) != Speaker(speakers, word.Start, word.End)
+                    || characters + length + 1 > 84
                     || (word.End - current[0].Start).TotalSeconds > 6
                     || (word.Start - current[^1].End).TotalSeconds > 0.8))
             {
@@ -165,6 +219,12 @@ public static class TranscriptFormats
             var lines = new List<string>();
             var line = new StringBuilder();
             int lineLength = 0;
+            if (Speaker(speakers, first.Start, last.End) is { } label)
+            {
+                line.Append(label).Append(": ");
+                lineLength = Graphemes(label) + 2;
+            }
+
             foreach (ASRResult.Word word in group)
             {
                 int length = Graphemes(word.Text);
@@ -175,7 +235,7 @@ public static class TranscriptFormats
                     lineLength = 0;
                 }
 
-                if (lineLength > 0)
+                if (lineLength > 0 && line[^1] != ' ')
                 {
                     line.Append(' ');
                     lineLength++;

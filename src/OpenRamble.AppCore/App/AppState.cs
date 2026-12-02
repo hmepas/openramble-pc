@@ -136,6 +136,7 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
 
         settings = settingsStore.Read();
         learnFromEdits = settings.LearnFromEdits;
+        identifiesSpeakers = settings.IdentifiesSpeakers;
         hotkey = ParseHotkey(settings.Hotkey);
         soundsEnabled = settings.SoundsEnabled;
         showsLivePreview = settings.ShowsLivePreview;
@@ -260,6 +261,8 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
                 previousStore = new ModelStore(previousManifest, previousLayout, modelDownloader);
                 previousEngineDirectory = previousLayout.EngineDirectory;
             }
+
+            SetUpSpeakerModel(environment);
 
             Func<float[], CancellationToken, Task<ASRResult>>? transcribeSamples = transcriber is null
                 ? null
@@ -1247,6 +1250,7 @@ public sealed partial class AppState : INotifyPropertyChanged, IDisposable
         }
 
         journal.Record(DiagnosticEvent.AppTerminating);
+        StopIdentifyingSpeakers();
         dictationPriority?.Dispose();
         systemEvents.WillSleep -= HandleSleep;
         systemEvents.DidWake -= HandleWake;

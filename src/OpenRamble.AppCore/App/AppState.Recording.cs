@@ -878,6 +878,8 @@ public sealed partial class AppState
 
                 PublishTranscriptionSummary();
                 ReloadRecordings();
+                // Before compaction: the other side is read alone from the two-channel WAV.
+                if (!paused) { await IdentifySpeakersIfWanted(id).ConfigureAwait(false); }
                 if (!paused && importer is { } compactor)
                 {
                     // The importer's compaction: the same archive, verified the same way.

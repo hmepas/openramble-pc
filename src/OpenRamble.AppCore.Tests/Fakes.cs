@@ -916,6 +916,9 @@ public sealed class AppHarness : IDisposable
 
     internal FakeCompressor RecordingCompressor { get; set; } = new(succeeds: true);
 
+    /// <summary>The speaker diarizer; <c>null</c> - the real one, which no test here loads.</summary>
+    public Func<float[], CancellationToken, Task<IReadOnlyList<SpeakerTurn>>>? DiarizeSpeakers { get; set; }
+
     public FakeMeetingCapture MeetingCapture { get; } = new();
 
     internal FakeAnnouncer Announcer { get; } = new();
@@ -1027,6 +1030,7 @@ public sealed class AppHarness : IDisposable
             ImportRecognizer = ImportEngine,
             RecordingTrasher = RecordingTrasher,
             RecordingCompressor = RecordingCompressor,
+            DiarizeSpeakers = DiarizeSpeakers,
             MakeMeetingCapture = MeetingCapture.Factory,
             SupportsSystemAudio = SupportsSystemAudio,
             Announcer = Announcer,
@@ -1049,6 +1053,13 @@ public sealed class AppHarness : IDisposable
     /// writes after its SHA check, so the store's fast path accepts it without hashing anything.
     /// </summary>
     public void InstallModelMarker() => InstallMarker(Model ?? ModelManifest.Bundled());
+
+    /// <summary>The same, for both halves of the speaker model.</summary>
+    public void InstallSpeakerModelMarker()
+    {
+        InstallMarker(ModelManifest.BundledDiarizationSegmentation());
+        InstallMarker(ModelManifest.BundledSpeakerEmbedding());
+    }
 
     /// <summary>The same, for the model <see cref="Model"/> replaced.</summary>
     public void InstallPreviousModelMarker() => InstallMarker(PreviousModel!);

@@ -187,6 +187,41 @@ public sealed class MeetingRecordingCodableTests
         Assert.DoesNotContain("isImported", meta, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Speaker labels as upstream 0.47 writes them: <c>speakerID</c> on an utterance, the names
+    /// in <c>speakerNames</c> with their keys as they are. Older files have neither, and an
+    /// utterance nobody diarized writes no <c>speakerID</c> at all.
+    /// </summary>
+    [Fact]
+    public void SpeakerLabelsAndNamesRoundTripAndOlderFilesHaveNone()
+    {
+        MeetingRecordingMetadata named = Sample();
+        named.SpeakerNames = new Dictionary<string, string> { ["Speaker 1"] = "Anna" };
+        string meta = Encoding.UTF8.GetString(MeetingRecordingCoding.Encode(named));
+        Assert.Contains("\"Speaker 1\": \"Anna\"", meta, StringComparison.Ordinal);
+        Assert.Equal(named, MeetingRecordingCoding.Decode<MeetingRecordingMetadata>(Encoding.UTF8.GetBytes(meta)));
+        Assert.NotEqual(Sample(), named);
+
+        var transcript = new MeetingTranscript(
+        [
+            new MeetingUtterance(MeetingChannel.Microphone, 0, 1, "Hi."),
+            new MeetingUtterance(MeetingChannel.System, 1, 2, "Hello.", speakerId: "Speaker 2"),
+        ]);
+        string text = Encoding.UTF8.GetString(MeetingRecordingCoding.Encode(transcript));
+        Assert.Equal(1, text.Split("\"speakerID\"").Length - 1);
+        Assert.Contains("\"speakerID\": \"Speaker 2\"", text, StringComparison.Ordinal);
+        Assert.Equal(transcript, MeetingRecordingCoding.Decode<MeetingTranscript>(Encoding.UTF8.GetBytes(text)));
+
+        MeetingRecordingMetadata old = Decode<MeetingRecordingMetadata>(
+            """{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","startedAt":"2025-09-03T11:46:40Z","speakerNames":null}""");
+        Assert.Empty(old.SpeakerNames);
+        Assert.Empty(Decode<MeetingRecordingMetadata>(
+            """{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","startedAt":"2025-09-03T11:46:40Z"}""").SpeakerNames);
+        MeetingTranscript oldTranscript = Decode<MeetingTranscript>(
+            """{"utterances":[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","channel":"system","start":0,"end":1,"text":"Hi."}]}""");
+        Assert.Null(oldTranscript.Utterances[0].SpeakerId);
+    }
+
     /// <summary>Upstream throws on a missing id; so does this, and the store skips the file.</summary>
     [Fact]
     public void AFileWithoutAnIdIsRejected()

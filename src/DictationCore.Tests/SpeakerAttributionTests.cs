@@ -128,4 +128,29 @@ public sealed class SpeakerAttributionTests
     {
         Assert.Empty(SpeakerAttribution.LabelWords([], TwoPeople));
     }
+
+    /// <summary>Upstream <c>assignSpeakers</c>: only the diarized channels are labelled.</summary>
+    [Fact]
+    public void UtterancesOnDiarizedChannelsTakeTheirSpeakerAndTheOthersStayAsTheyWere()
+    {
+        SpeakerTurn[] turns = [new(0, 5, 0), new(5, 10, 1)];
+        MeetingUtterance mine = new(MeetingChannel.Microphone, 0, 4, "Mine.");
+        MeetingUtterance theirs = new(MeetingChannel.System, 6, 9, "Theirs.");
+        MeetingUtterance far = new(MeetingChannel.System, 20, 21, "Nobody near.");
+
+        IReadOnlyList<MeetingUtterance> labelled = SpeakerAttribution.AssignSpeakers(
+            [mine, theirs, far],
+            turns,
+            new HashSet<MeetingChannel> { MeetingChannel.System });
+
+        Assert.Same(mine, labelled[0]);
+        Assert.Equal(theirs with { SpeakerId = "Speaker 2" }, labelled[1]);
+        Assert.Null(labelled[2].SpeakerId);
+
+        MeetingUtterance[] both = [.. SpeakerAttribution.AssignSpeakers([mine], turns, new HashSet<MeetingChannel> { MeetingChannel.Microphone, MeetingChannel.System })];
+        Assert.Equal("Speaker 1", both[0].SpeakerId);
+
+        MeetingUtterance[] untouched = [mine, theirs];
+        Assert.Same(untouched, SpeakerAttribution.AssignSpeakers(untouched, [], new HashSet<MeetingChannel> { MeetingChannel.System }));
+    }
 }

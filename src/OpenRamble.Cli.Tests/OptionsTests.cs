@@ -60,6 +60,30 @@ public class OptionsTests
     public void CheckModelNeedsNoFile() => Assert.True(Options.Parse(["--check-model"]).CheckModel);
 
     [Fact]
+    public void DiarizeIsAFlag()
+    {
+        Assert.True(Options.Parse(["a.wav", "--diarize"]).Diarize);
+        Assert.False(Options.Parse(["a.wav"]).Diarize);
+    }
+
+    /// <summary>The command line never downloads: without the speaker model it says where to get it.</summary>
+    [Fact]
+    public void DiarizingWithoutTheSpeakerModelIs69()
+    {
+        string empty = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            CliError error = Assert.Throws<CliError>(() => CommandLineTool.ResolveSpeakerModel(empty));
+            Assert.Equal(69, error.Code);
+            Assert.Contains("Speaker model is not installed", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(empty, recursive: true);
+        }
+    }
+
+    [Fact]
     public void NoFileIsAUsageErrorThatShowsTheUsage()
     {
         CliError error = Assert.Throws<CliError>(() => Options.Parse([]));

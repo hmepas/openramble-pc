@@ -22,6 +22,35 @@ public static class SpeakerAttribution
     /// <summary>How far from a turn a span that overlaps none may be and still belong to it.</summary>
     public const double NearestTurnTolerance = 1.5;
 
+    /// <summary>
+    /// The stored and shown ID of a zero-based speaker number: <c>"Speaker 1"</c> for 0, as
+    /// upstream's clustering names its clusters.
+    /// </summary>
+    public static string SpeakerId(int speaker) => $"Speaker {speaker + 1}";
+
+    /// <summary>
+    /// Upstream <c>assignSpeakers(to:segments:channelsToDiarize:)</c>: each utterance on a
+    /// diarized channel takes its speaker by <see cref="SpeakerFor"/>; utterances on other
+    /// channels are left as they are (in a two-channel meeting the microphone stays "You" while
+    /// the other side splits into people). No turns at all leave everything untouched.
+    /// </summary>
+    public static IReadOnlyList<MeetingUtterance> AssignSpeakers(
+        IReadOnlyList<MeetingUtterance> utterances,
+        IReadOnlyList<SpeakerTurn> turns,
+        IReadOnlySet<MeetingChannel> channelsToDiarize)
+    {
+        if (turns.Count == 0) { return utterances; }
+        return
+        [
+            .. utterances.Select(utterance => channelsToDiarize.Contains(utterance.Channel)
+                ? utterance with
+                {
+                    SpeakerId = SpeakerFor(utterance.Start, utterance.End, turns) is { } speaker ? SpeakerId(speaker) : null,
+                }
+                : utterance),
+        ];
+    }
+
     /// <summary>The speaker of one span - an utterance, a segment, a word.</summary>
     public static int? SpeakerFor(double start, double end, IReadOnlyList<SpeakerTurn> turns)
     {

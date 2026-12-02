@@ -50,8 +50,29 @@ namespace DictationCore;
 ///    after a conjunction or preposition is two words ("shipped it and, um, it
 ///    works"). Repeated until nothing changes, so a hesitation that was hiding
 ///    another one goes in the same pass.
+///
+///    <b>Hedges</b> go the same way, each only where it cannot be the word:
+///    "like", "you know" and "I mean" set apart by commas ("it was, like,
+///    slow") or opening a sentence with a comma; "like" between a form of "to
+///    be" and an intensifier ("was like really slow"), never before a number
+///    ("like 10 minutes" is "about"); "I mean" never before a correction
+///    ("Tuesday, I mean Wednesday", "Tuesday. I mean, Wednesday."); "kind of"
+///    and "sort of" only set apart by commas ("it's, kind of, a mess"), since
+///    bare they soften what is said ("I'm kind of nervous"); a
+///    sentence-opening "Well,", "Oh," (not "Oh, no"), "So" before the speaker
+///    or the listener ("So, I need you to", bare only opening the take; "So it
+///    is likely" draws a conclusion), and "Okay," before a clause ("Okay, the
+///    migration ran", not "Okay, thanks"); and "ну", "типа", "как бы", "в
+///    общем", "короче" only where commas set them apart ("Это, типа,
+///    медленно", never "два типа", "сделай короче", "Ну, конечно").
 /// 3. <b>Stutters.</b> A short function word said twice in a row, from a list of
-///    words whose doubles are never grammatical ("the the", "я я", "I, I").
+///    words whose doubles are never grammatical ("the the", "я я", "I, I"),
+///    and a restart of up to four words, with a comma between the copies
+///    ("we need to, we need to finish", "I think we, we should") or none
+///    ("we need to we need to finish"). Without a comma the first copy stops
+///    where a phrase cannot end, is three words long, or opens the sentence
+///    with a subject or a question ("Can you can you"); "again and again and
+///    again", "back to back to back" and "you and I, and I mean this" stay.
 /// 4. <b>"New paragraph"</b> ("Новый абзац"), set apart by punctuation, becomes a
 ///    paragraph break - in prose apps only. In a terminal a newline can run a
 ///    command, so verbatim apps keep the words. Last, so a hesitation after the
@@ -90,7 +111,8 @@ internal static class CleanVerbatim
         int bound = tokens.Items.Count;
         for (int pass = 0; pass <= bound; pass += 1)
         {
-            bool filled = tokens.RemoveFillers();
+            bool unhesitated = tokens.RemoveFillers();
+            bool filled = tokens.RemoveHedges() || unhesitated;
             bool restarted = tokens.CollapseCommaRestarts();
             bool stuttered = tokens.CollapseStutters();
             unfilled = unfilled || filled;
@@ -240,6 +262,7 @@ internal static class CleanVerbatim
         "have", "has", "had", "will", "would", "shall", "should", "can", "could", "may", "might", "must",
         "not", "don't", "doesn't", "didn't", "can't", "won't", "wouldn't", "shouldn't", "couldn't", "isn't",
         "aren't", "wasn't", "weren't", "i'm", "i'll", "we're", "you're", "they're", "let's", "please", "just",
+        "it's", "that's", "there's", "here's", "he's", "she's", "what's",
         "я", "мы", "ты", "вы", "он", "она", "оно", "они", "не", "ни", "бы", "в", "во", "на", "с", "со", "к",
         "ко", "у", "по", "за", "из", "от", "до", "о", "об", "при", "для", "и", "а", "но", "или", "что",
         "чтобы", "если", "когда", "потому", "как", "который", "которая", "которое", "которые", "можешь",
@@ -303,7 +326,7 @@ internal static class CleanVerbatim
         "but", "so", "yet", "not", "which", "who", "а", "но", "чтобы", "потому", "который", "которая",
         "которое", "которые", "чем", "что", "не", "если", "когда", "хотя", "sonst", "aber", "weil", "dass", "denn", "i'll", "i'm",
         "i've", "i'd", "it's", "that's", "there's", "we'll", "we're", "let's", "you'll", "they're", "he's",
-        "she's");
+        "she's", "we'd", "you'd", "they'd", "we've", "you've", "they've");
 
     /// <summary>"and"/"и" followed by a new subject opens a clause: "email, um, and I".</summary>
     internal static readonly HashSet<string> AndWords = Set("and", "or", "и", "или");
@@ -422,6 +445,121 @@ internal static class CleanVerbatim
 
     /// <summary>Pronouns that stutter with a comma when they open a sentence: "I, I think".</summary>
     internal static readonly HashSet<string> OpeningCommaStutterWords = Set("i", "we", "я", "мы");
+
+    /// <summary>
+    /// Hedges: words said while the next thought loads, as consecutive words,
+    /// longest first. Each is also a word someone means ("I like it", "a kind
+    /// of bird", "so far"), so each goes only where the type's doc comment
+    /// says it cannot be meant.
+    /// </summary>
+    internal static readonly string[][] Hedges =
+    [
+        ["you", "know"], ["i", "mean"], ["kind", "of"], ["sort", "of"], ["okay", "so"], ["ok", "so"],
+        ["как", "бы"], ["в", "общем"],
+        ["like"], ["kinda"], ["sorta"], ["so"], ["okay"], ["ok"], ["well"], ["oh"], ["ну"], ["типа"], ["короче"],
+    ];
+
+    /// <summary>
+    /// Hedges that go when they open a sentence and a comma closes them:
+    /// "So, I need you to", "Короче, сервер упал".
+    /// </summary>
+    internal static readonly HashSet<string> OpeningHedges = Set(
+        "like", "you know", "i mean", "so", "well", "oh", "okay so", "ok so",
+        "ну", "типа", "короче", "как бы", "в общем");
+
+    /// <summary>
+    /// Hedges that go when commas set them apart inside a sentence: "it was,
+    /// like, slow", "Это, типа, медленно". "kind of" goes only so: bare, as
+    /// in "I'm kind of nervous", it softens what is said and is meant.
+    /// </summary>
+    internal static readonly HashSet<string> CommaHedges = Set(
+        "like", "you know", "i mean", "kind of", "sort of", "kinda", "sorta", "ну", "типа", "короче", "как бы",
+        "в общем");
+
+    /// <summary>
+    /// Forms of "to be": a bare "like" between one and an intensifier is a
+    /// hedge ("it was like really slow"); after anything else, or before
+    /// anything else, "like" can be the word.
+    /// </summary>
+    internal static readonly HashSet<string> BeVerbs = Set(
+        "is", "was", "are", "were", "am", "be", "been", "it's", "that's", "he's", "she's", "they're",
+        "we're", "i'm", "you're", "there's");
+
+    internal static readonly HashSet<string> Intensifiers = Set(
+        "really", "super", "totally", "literally", "very", "so", "actually", "basically", "completely",
+        "extremely", "pretty", "just", "kinda");
+
+    /// <summary>Numbers: "like" before one is "about" ("like, 10 minutes"), so it stays.</summary>
+    internal static readonly HashSet<string> NumberWords = Set(
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+        "fifteen", "twenty", "thirty", "forty", "fifty", "hundred", "thousand", "million", "dozen",
+        "couple", "few", "half");
+
+    /// <summary>
+    /// A subject or a determiner that opens a clause: what a hedge before it
+    /// only leads into ("Okay, the migration ran", "I mean we could").
+    /// </summary>
+    internal static readonly HashSet<string> ClauseOpeners = Set(
+        "i", "we", "you", "they", "he", "she", "it", "the", "this", "there", "my", "our", "your", "their",
+        "let's", "i'm", "we're", "you're", "they're", "it's", "there's", "i'll", "we'll", "i've", "we've",
+        "i'd", "we'd", "basically", "if", "when");
+
+    /// <summary>
+    /// What "So" runs into when it only opens the sentence: the speaker or the
+    /// listener, or a question to them ("So I need you to", "So, can you").
+    /// "So it is likely that" draws a conclusion, and "So far", "So that",
+    /// "So do I" are words.
+    /// </summary>
+    internal static readonly HashSet<string> SoFollowers = Set(
+        "i", "we", "you", "i'm", "we're", "you're", "i'll", "we'll", "you'll", "i've", "we've", "you've",
+        "i'd", "we'd", "you'd", "let's", "basically", "what", "how", "can", "could", "would");
+
+    /// <summary>
+    /// Words after "Oh," or "Ну," that make it part of what is said: "Oh,
+    /// no", "Ну, конечно".
+    /// </summary>
+    internal static readonly HashSet<string> InterjectionPhrases = Set(
+        "no", "my", "dear", "well", "man", "boy", "god", "gosh", "конечно", "да", "нет", "ладно", "вот", "что",
+        "и", "хорошо", "давай", "естественно", "разумеется", "ничего");
+
+    /// <summary>
+    /// What a bare "I mean" opening the take runs into when it is a hedge: "I
+    /// mean we could". Not "I mean what I say".
+    /// </summary>
+    internal static readonly HashSet<string> IMeanFollowers = ClauseOpeners;
+
+    /// <summary>
+    /// What "Okay," runs into when it only opens the sentence: "Okay, the
+    /// migration ran", "Okay, can you". Before anything else it can be the
+    /// answer: "Okay, thanks", "Okay, sounds good".
+    /// </summary>
+    internal static readonly HashSet<string> OkayFollowers = new(
+        ClauseOpeners.Concat(["what", "how", "why", "can", "could", "would", "now", "do", "does", "did", "is", "are"]),
+        StringComparer.Ordinal);
+
+    /// <summary>
+    /// A subject that opens a clause after "I mean,": "I like it, I mean, we'd
+    /// need legal". A correction names a thing instead: "the red one, I mean,
+    /// the blue one".
+    /// </summary>
+    internal static readonly HashSet<string> ClauseSubjects = Set(
+        "i", "we", "you", "they", "he", "she", "it", "i'm", "we're", "you're", "they're", "he's", "she's",
+        "it's", "that's", "there's", "i'll", "we'll", "i'd", "we'd", "i've", "we've");
+
+    /// <summary>
+    /// Words a sentence-opening restart without a pause starts with: "Can
+    /// you can you", "Мы решили мы решили".
+    /// </summary>
+    internal static readonly HashSet<string> RestartOpeners = Set(
+        "i", "we", "you", "they", "he", "she", "it", "can", "could", "would", "will", "is", "are", "do", "does",
+        "did", "should", "what", "where", "how", "why", "when", "who", "я", "мы", "ты", "вы", "он", "она", "они",
+        "надо", "нужно", "можно");
+
+    /// <summary>
+    /// Subject pronouns said twice across a comma mid-sentence: "I think we,
+    /// we should". Not after "and" ("you and I, I think" is two words).
+    /// </summary>
+    internal static readonly HashSet<string> RestartPronouns = Set("i", "we", "they", "he", "she");
 
     /// <summary>Spoken corrections, as consecutive words, in English and Russian.</summary>
     internal static readonly string[][] Corrections =
@@ -1189,8 +1327,10 @@ internal static class CleanVerbatim
                 bool acts = HasCharacterSuffix(first, "ю") && GraphemeText.Count(first) >= 4
                     && GraphemeText.Split(first).All(IsRussianLowercase)
                     && !ThinkingVerbs.Contains(first);
+                // A subject is no vocative either: "Это, типа, медленно".
                 return Greetings.Contains(first)
-                    || (!IsRussianInfinitive(first) && !acts && !VerbFollows(index + 1));
+                    || (!IsRussianInfinitive(first) && !acts && !VerbFollows(index + 1)
+                        && !SubjectWords.Contains(first));
             }
 
             return (Greetings.Contains(first) && end - start < 4) || LeadingPhraseWords.Contains(first);
@@ -1253,7 +1393,7 @@ internal static class CleanVerbatim
         /// </summary>
         private int? RepeatedLength(int beforeEnd, int afterStart, bool acrossHesitation)
         {
-            for (int length = 3; length >= 1; length -= 1)
+            for (int length = 4; length >= 1; length -= 1)
             {
                 if (beforeEnd + 1 < length || afterStart + length > Items.Count) { continue; }
                 int beforeStart = beforeEnd + 1 - length;
@@ -1471,73 +1611,212 @@ internal static class CleanVerbatim
                     continue;
                 }
 
-                if (RestartLength(index) is { } length)
-                {
-                    // Keep the second copy; it opens the sentence if the first did.
-                    bool restartOpener = OpensSentence(index - length) && !Items[index - length].StartsLowercase;
-                    Remove(index - length, index);
-                    changed = true;
-                    index -= length;
-                    if (restartOpener && index < Items.Count && !Items[index].IsProtected)
-                    {
-                        CapitalizeFirstLetter(index);
-                    }
-
-                    continue;
-                }
-
-                Token filler = Items[index];
-                string terminal = string.Concat(GraphemeText.Split(filler.Punctuation).Where(SentenceEnding.Contains));
-                bool opens = OpensSentence(index);
-                bool startsSentence = opens && !filler.StartsLowercase;
-                bool isLast = index == Items.Count - 1;
-
-                (int Lower, int Upper) removal = (index, index);
-                if (index > 0 && !Items[index - 1].IsProtected)
-                {
-                    int previous = index - 1;
-                    if (terminal.Length != 0)
-                    {
-                        StripClosingPauses(previous);
-                        // "9 a.m., um?" keeps its question mark.
-                        bool asks = terminal.Contains('?') || terminal.Contains('!');
-                        if (!Items[previous].EndsWithSentencePunctuation
-                            || (asks && !opens && !Items[previous].EndsAsking))
-                        {
-                            Items[previous].Text += terminal;
-                        }
-                    }
-                    else if (Items[previous].EndsWithComma
-                        && (isLast || (filler.EndsWithComma && !CommaBeforeIsGrammar(index))))
-                    {
-                        // The commas around a hesitation are its pause.
-                        Items[previous].RemoveLast();
-                        if (Items[previous].Text.Length == 0) { removal = (previous, index); }
-                    }
-                    else if (Items[previous].Punctuation.Length == 0 && filler.EndsWithComma && !isLast
-                        && OpensAClause(index) && CommaBeforeIsGrammar(index))
-                    {
-                        // "Thank you um, I'll": the comma belongs to the clause.
-                        Items[previous].Text += ",";
-                    }
-                }
-                else if (index > 0 && terminal.Length != 0 && !EndsSentence(index - 1))
-                {
-                    Items.Insert(index, new Token(separator: "", text: terminal, isProtected: false));
-                    removal = (index + 1, index + 1);
-                }
-
-                Remove(removal.Lower, removal.Upper);
+                index = RemoveHesitation(index, startsSentence: OpensSentence(index) && !Items[index].StartsLowercase);
                 changed = true;
-                index = removal.Lower;
-
-                if (startsSentence && index < Items.Count && !Items[index].IsProtected)
-                {
-                    CapitalizeFirstLetter(index);
-                }
             }
 
             return changed;
+        }
+
+        /// <summary>
+        /// Remove the hesitation at <paramref name="index"/> and the pause it leaves: a restart
+        /// around it keeps one copy, the commas that were its pause go with
+        /// it, and a sentence end it carried moves to the word before. What
+        /// follows opens the sentence when <paramref name="startsSentence"/>. Returns where to
+        /// look next.
+        /// </summary>
+        private int RemoveHesitation(int index, bool startsSentence)
+        {
+            if (RestartLength(index) is { } length)
+            {
+                // Keep the second copy; it opens the sentence if the first did.
+                bool restartOpener = OpensSentence(index - length) && !Items[index - length].StartsLowercase;
+                Remove(index - length, index);
+                int restarted = index - length;
+                if (restartOpener && restarted < Items.Count && !Items[restarted].IsProtected)
+                {
+                    CapitalizeFirstLetter(restarted);
+                }
+
+                return restarted;
+            }
+
+            Token filler = Items[index];
+            string terminal = string.Concat(GraphemeText.Split(filler.Punctuation).Where(SentenceEnding.Contains));
+            bool opens = OpensSentence(index);
+            bool isLast = index == Items.Count - 1;
+
+            (int Lower, int Upper) removal = (index, index);
+            if (index > 0 && !Items[index - 1].IsProtected)
+            {
+                int previous = index - 1;
+                if (terminal.Length != 0)
+                {
+                    StripClosingPauses(previous);
+                    // "9 a.m., um?" keeps its question mark.
+                    bool asks = terminal.Contains('?') || terminal.Contains('!');
+                    if (!Items[previous].EndsWithSentencePunctuation
+                        || (asks && !opens && !Items[previous].EndsAsking))
+                    {
+                        Items[previous].Text += terminal;
+                    }
+                }
+                else if (Items[previous].EndsWithComma
+                    && (isLast || (filler.EndsWithComma && !CommaBeforeIsGrammar(index))))
+                {
+                    // The commas around a hesitation are its pause.
+                    Items[previous].RemoveLast();
+                    if (Items[previous].Text.Length == 0) { removal = (previous, index); }
+                }
+                else if (Items[previous].Punctuation.Length == 0 && filler.EndsWithComma && !isLast
+                    && OpensAClause(index) && CommaBeforeIsGrammar(index))
+                {
+                    // "Thank you um, I'll": the comma belongs to the clause.
+                    Items[previous].Text += ",";
+                }
+            }
+            else if (index > 0 && terminal.Length != 0 && !EndsSentence(index - 1))
+            {
+                Items.Insert(index, new Token(separator: "", text: terminal, isProtected: false));
+                removal = (index + 1, index + 1);
+            }
+
+            Remove(removal.Lower, removal.Upper);
+            int next = removal.Lower;
+            if (startsSentence && next < Items.Count && !Items[next].IsProtected)
+            {
+                CapitalizeFirstLetter(next);
+            }
+
+            return next;
+        }
+
+        // MARK: Pass 2b: hedges
+
+        /// <summary>
+        /// Remove every hedge the speaker did not mean. A hedge of two words
+        /// goes as one hesitation: its first word first, then the last with
+        /// the pause around it.
+        /// </summary>
+        public bool RemoveHedges()
+        {
+            bool changed = false;
+            int index = 0;
+            while (index < Items.Count)
+            {
+                if (HedgeLength(index) is not { } length)
+                {
+                    index += 1;
+                    continue;
+                }
+
+                bool startsSentence = OpensSentence(index) && !Items[index].StartsLowercase;
+                if (length > 1) { Remove(index, index + length - 2); }
+                index = RemoveHesitation(index, startsSentence);
+                changed = true;
+            }
+
+            return changed;
+        }
+
+        /// <summary>
+        /// How many tokens the hedge starting at <paramref name="index"/> spans, when it is
+        /// one here. "OK" is no acronym in "OK, so".
+        /// </summary>
+        private int? HedgeLength(int index)
+        {
+            bool IsWord(Token token) =>
+                !token.IsProtected && !protectedWords.Contains(token.Word) && (!token.IsShouting || token.Word == "ok");
+            foreach (string[] hedge in Hedges)
+            {
+                int last = index + hedge.Length - 1;
+                if (last >= Items.Count) { continue; }
+                List<Token> tokens = Items.GetRange(index, hedge.Length);
+                if (!tokens.All(IsWord)
+                    || !tokens.Select(static token => token.Word).SequenceEqual(hedge)
+                    // A comma may close "Okay," inside "Okay, so"; nothing else inside a hedge.
+                    || !tokens.Take(hedge.Length - 1).All(token =>
+                        token.Punctuation.Length == 0 || (hedge[0].StartsWith("ok", StringComparison.Ordinal)
+                            && token.Punctuation == ",")))
+                {
+                    continue;
+                }
+
+                if (IsHedge(string.Join(' ', hedge), index, last)) { return hedge.Length; }
+            }
+
+            return null;
+        }
+
+        /// <summary>Whether the words from <paramref name="start"/> to <paramref name="end"/> are said as a hedge here.</summary>
+        private bool IsHedge(string hedge, int start, int end)
+        {
+            string closing = Items[end].Punctuation;
+            string? after = WordAt(end + 1);
+            bool runsOn = after is not null && closing.Length == 0;
+            bool commaAfter = closing == "," && after is not null;
+            bool opens = OpensSentence(start);
+            bool afterComma = start > 0 && Items[start - 1].EndsWithComma && !Items[start - 1].IsProtected;
+            // Words left in the sentence after the hedge.
+            int rest = 0;
+            if (end + 1 < Items.Count && !EndsSentence(end))
+            {
+                int at = end + 1;
+                while (at < Items.Count)
+                {
+                    rest += 1;
+                    if (EndsSentence(at)) { break; }
+                    at += 1;
+                }
+            }
+
+            switch (hedge)
+            {
+                case "so":
+                    // "So, I need you to"; bare only opening the take: "So I need you to".
+                    return opens && SoFollowers.Contains(after ?? "") && rest >= 3
+                        && (commaAfter || (start == 0 && runsOn));
+                case "okay so" or "ok so":
+                    return opens && OkayFollowers.Contains(after ?? "") && rest >= 3 && (commaAfter || runsOn);
+                case "oh" or "ну":
+                    // "Oh, and", "Мы, ну, поедем"; never "Oh, no", "Ну, конечно".
+                    if (!commaAfter || InterjectionPhrases.Contains(after ?? "")) { return false; }
+                    return (opens && rest >= 1) || (hedge == "ну" && afterComma);
+                case "okay" or "ok":
+                    return opens && commaAfter && rest >= 3 && OkayFollowers.Contains(after ?? "");
+                case "i mean":
+                {
+                    // Before a correction it is meant: "Tuesday, I mean Wednesday",
+                    // "…on Tuesday. I mean, Wednesday." Before a clause it is not:
+                    // "I like it, I mean, we'd need legal", "I mean we could".
+                    bool clause = ClauseSubjects.Contains(after ?? "");
+                    if (!commaAfter)
+                    {
+                        return start == 0 && runsOn && rest >= 4 && IMeanFollowers.Contains(after ?? "");
+                    }
+
+                    return (opens && rest >= 4)
+                        || (afterComma && (clause || PauseCommaWords.Contains(Items[start - 1].Word)
+                            || IntroWords.Contains(Items[start - 1].Word)));
+                }
+                case "like":
+                {
+                    // "about" before a number: "like, 10 minutes".
+                    Token? next = end + 1 < Items.Count ? Items[end + 1] : null;
+                    bool number = (next is not null && (next.HasDigit || NumberWords.Contains(next.Word)))
+                        || (after is "a" or "an" && NumberWords.Contains(WordAt(end + 2) ?? ""));
+                    if (commaAfter && ((opens && rest >= 1) || afterComma)) { return !number; }
+                    // Between a verb "to be" and an intensifier: "was like really slow".
+                    return start > 0 && Items[start - 1].Punctuation.Length == 0 && runsOn
+                        && BeVerbs.Contains(Items[start - 1].Word)
+                        && Intensifiers.Contains(after ?? "")
+                        && next is not null && next.Punctuation.Length == 0 && end + 2 < Items.Count;
+                }
+                default:
+                    if (!commaAfter) { return false; }
+                    return (OpeningHedges.Contains(hedge) && opens && rest >= 1)
+                        || (CommaHedges.Contains(hedge) && afterComma);
+            }
         }
 
         /// <summary>
@@ -1635,8 +1914,9 @@ internal static class CleanVerbatim
 
         /// <summary>
         /// A repeat across a comma with no hesitation between: "It, it
-        /// crashes", "Can we, can we move", "I don't, I don't know". The second
-        /// copy must run on into the sentence ("No, no, no." stays).
+        /// crashes", "Can we, can we move", "I don't, I don't know", or with no
+        /// pause at all: "we need to we need to finish". The second copy runs on
+        /// into the sentence ("No, no, no." stays).
         /// </summary>
         public bool CollapseCommaRestarts()
         {
@@ -1644,15 +1924,10 @@ internal static class CleanVerbatim
             int index = 0;
             while (index + 1 < Items.Count)
             {
-                if (!Items[index].EndsWithComma || IsKept(Items[index])
-                    || RepeatedLength(index, index + 1, acrossHesitation: false) is not { } length
-                    // "It, it crashes", "Honestly, we, we", "for the, for the one" -
-                    // not "you and I, I think", nor the "no" of "Не, не надо".
-                    || !(OpensSentence(index + 1 - length) || Items[index - length].EndsWithComma
-                        || (length >= 2 && CommaStutterWords.Contains(Items[index].Word)))
-                    || (length == 1 && Items[index].Word == "не")
-                    || Items[index + length].Punctuation.Length != 0
-                    || Items.GetRange(index + 1, length).Any(IsKept))
+                if (IsKept(Items[index])
+                    || (Items[index].Punctuation.Length == 0
+                        ? BareRestartLength(index)
+                        : CommaRestartLength(index)) is not { } length)
                 {
                     index += 1;
                     continue;
@@ -1667,6 +1942,80 @@ internal static class CleanVerbatim
             }
 
             return changed;
+        }
+
+        /// <summary>
+        /// How many words ending at <paramref name="index"/>, a comma after them, are said
+        /// again right after: "It, it crashes", "Honestly, we, we", "for the,
+        /// for the one", "we need to, we need to", "I think we, we should" -
+        /// not "you and I, I think", "you and I, and I mean this", nor the
+        /// "no" of "Не, не надо".
+        /// </summary>
+        private int? CommaRestartLength(int index)
+        {
+            if (!Items[index].EndsWithComma
+                || RepeatedLength(index, index + 1, acrossHesitation: false) is not { } length
+                || !(OpensSentence(index + 1 - length) || Items[index - length].EndsWithComma
+                    || (length >= 2 && CommaStutterWords.Contains(Items[index].Word))
+                    || (length >= 2 && PauseCommaWords.Contains(Items[index].Word)
+                        && !AndWords.Contains(Items[index + 1 - length].Word))
+                    || (length == 1 && RestartPronouns.Contains(Items[index].Word)
+                        && !JoiningWords.Contains(Items[index - 1].Word)))
+                || (length == 1 && Items[index].Word == "не")
+                || Items[index + length].Punctuation.Length != 0
+                || Items.GetRange(index + 1, length).Any(IsKept))
+            {
+                return null;
+            }
+
+            return length;
+        }
+
+        /// <summary>
+        /// How many words ending at <paramref name="end"/> are said again right after with no
+        /// pause: "we need to we need to finish", "the main thing the main
+        /// thing is". Two words or more, no number and no name, the second
+        /// copy running on into something new ("again and again and again",
+        /// "back to back to back" stay), not opening with "and" ("you and I
+        /// and I mean"), and the first copy stopping where a phrase cannot
+        /// end, three words long, or opening the sentence with a subject or a
+        /// question: "Can you can you", "Мы решили мы решили".
+        /// </summary>
+        private int? BareRestartLength(int end)
+        {
+            for (int length = 4; length >= 2; length -= 1)
+            {
+                int start = end + 1 - length;
+                if (start < 0 || end + length + 1 >= Items.Count) { continue; }
+                bool opens = OpensSentence(start);
+                List<Token> first = Items.GetRange(start, length);
+                List<Token> second = Items.GetRange(end + 1, length);
+                bool named = first.Select((token, offset) =>
+                        token.StartsUppercase && !token.IsFirstPerson && !(offset == 0 && opens))
+                    .Any(static isNamed => isNamed);
+                if (!first.Zip(second).All(static pair => pair.First.Word == pair.Second.Word)
+                    || first.Any(static token => token.Punctuation.Length != 0)
+                    || second.Any(static token => token.Punctuation.Length != 0)
+                    || first.Any(IsKept) || second.Any(IsKept)
+                    || first.Any(static token => token.HasDigit)
+                    || named
+                    || second.Any(static token => token.StartsUppercase && !token.IsFirstPerson)
+                    || Items[end].Word is "and" or "or" or "but" or "nor"
+                    || AndWords.Contains(Items[start].Word)
+                    || Items[end + length + 1].Word == Items[start].Word)
+                {
+                    continue;
+                }
+
+                string last = Items[end].Word;
+                if (PauseCommaWords.Contains(last) || UnfinishedWords.Contains(last)
+                    || length >= 3 || (opens && RestartOpeners.Contains(Items[start].Word)))
+                {
+                    return length;
+                }
+            }
+
+            return null;
         }
 
         public bool CollapseStutters()

@@ -75,6 +75,17 @@ public sealed class LocalTranscriber
         this.reader = reader ?? new AudioFileReader();
     }
 
+    /// <summary>
+    /// The processor kernel set the engine computes with (<c>avx2</c>, <c>sse</c>...), for the
+    /// diagnostics log; null when the engine does not say.
+    /// </summary>
+    public string? EngineKernels => engine switch
+    {
+        EngineByModelFiles chosen => chosen.Kernels,
+        OreAdapter ore => ore.Kernels,
+        _ => null,
+    };
+
     public bool IsPrepared
     {
         get

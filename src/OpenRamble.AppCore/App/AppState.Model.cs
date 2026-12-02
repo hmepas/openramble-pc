@@ -711,7 +711,9 @@ public sealed partial class AppState
                 "engine.load.end",
                 ("ok", true),
                 ("load_ms", Stopwatch.GetElapsedTime(loadBegan, loaded)),
-                ("warm_ms", Stopwatch.GetElapsedTime(loaded)));
+                ("warm_ms", Stopwatch.GetElapsedTime(loaded)),
+                // "sse" or "generic" means a processor without the fast kernels: slower dictation.
+                ("kernels", transcriber.EngineKernels ?? "none"));
 
             // The lineup moved to the other model while this one was loading: what is warm is
             // not what serves. Nothing failed; whether the app still owes an engine is decided by

@@ -98,4 +98,75 @@ public class MeetingTranscriptFormatterTests
         Assert.Equal("00:00:59", MeetingTranscriptFormatter.Timestamp(59.9));
         Assert.Equal("01:02:05", MeetingTranscriptFormatter.Timestamp(3_725));
     }
+
+    /// <summary>Upstream SpotlightAndAgentTests, less the summary and diarized names this port has no source for.</summary>
+    [Fact]
+    public void AgentMarkdownCarriesTheMetadataAndTheSpeakerLabelledTranscript()
+    {
+        var id = Guid.Parse("6f9619ff-8b86-d011-b42d-00c04fc964ff");
+        MeetingRecordingMetadata metadata = MeetingRecordingMetadata.Create(
+            DateTimeOffset.FromUnixTimeSeconds(1_760_000_000),
+            new SystemAudioSummary { WasRequested = true, EverDeliveredBuffers = true, EverDeliveredAudio = true },
+            id: id,
+            duration: 125,
+            title: "  Architecture Sync ");
+
+        Assert.Equal(
+            """
+            # Architecture Sync
+
+            - **ID:** `6f9619ff-8b86-d011-b42d-00c04fc964ff`
+            - **Date:** 2025-10-09T08:53:20Z
+            - **Duration:** 00:02:05
+            - **Type:** Meeting
+            - **Speakers:** You, Others
+
+            ## Transcript
+
+            **You** · 00:00:00
+            Right, can everyone hear me?
+
+            **Others** · 00:00:04
+            Yep, loud and clear.
+
+            **You** · 01:02:05
+            [couldn't transcribe this part]
+
+            """.ReplaceLineEndings("\n"),
+            MeetingTranscriptFormatter.AgentMarkdown(metadata, utterances));
+    }
+
+    [Fact]
+    public void AgentMarkdownOfAnUntitledImportHasNoSpeakersAndSaysWhenThereAreNoWords()
+    {
+        MeetingRecordingMetadata metadata = MeetingRecordingMetadata.Create(
+            DateTimeOffset.FromUnixTimeSeconds(1_760_000_000),
+            new SystemAudioSummary(),
+            duration: 3,
+            title: " ",
+            importLanguage: RecordingImportLanguage.Automatic);
+
+        string empty = MeetingTranscriptFormatter.AgentMarkdown(metadata, []);
+        Assert.StartsWith("# Recording 2025-10-09T08:53:20Z\n", empty, StringComparison.Ordinal);
+        Assert.Contains("- **Type:** Imported audio\n", empty, StringComparison.Ordinal);
+        Assert.DoesNotContain("Speakers", empty, StringComparison.Ordinal);
+        Assert.EndsWith("## Transcript\n\n_No transcript available._\n", empty, StringComparison.Ordinal);
+
+        string spoken = MeetingTranscriptFormatter.AgentMarkdown(metadata, utterances.Skip(1).Take(1));
+        Assert.EndsWith("## Transcript\n\n**00:00:00**\nRight, can everyone hear me?\n", spoken, StringComparison.Ordinal);
+        Assert.DoesNotContain("You", spoken, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(RecordingCaptureKind.Screen, true, "Screen recording")]
+    [InlineData(RecordingCaptureKind.Audio, false, "Voice note")]
+    public void AgentMarkdownNamesTheKindOfRecording(RecordingCaptureKind captureKind, bool meeting, string kind)
+    {
+        MeetingRecordingMetadata metadata = MeetingRecordingMetadata.Create(
+            DateTimeOffset.UnixEpoch,
+            new SystemAudioSummary { WasRequested = meeting },
+            captureKind: captureKind);
+
+        Assert.Contains($"- **Type:** {kind}\n", MeetingTranscriptFormatter.AgentMarkdown(metadata, []), StringComparison.Ordinal);
+    }
 }

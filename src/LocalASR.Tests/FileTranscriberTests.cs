@@ -5,8 +5,8 @@ namespace LocalASR.Tests;
 
 /// <remarks>
 /// Each file is one second of a constant level, and the engine answers with that level as a
-/// digit, so a request names its file. Levels 0.7 and above, because a piece is levelled up to
-/// 0.7 (<see cref="InputGain"/>) before the engine hears it - never down.
+/// digit, so a request names its file. A constant level is no speech to the level rule
+/// (<see cref="InputGain"/>), so the engine hears it as written.
 /// </remarks>
 public sealed class FileTranscriberTests : IDisposable
 {

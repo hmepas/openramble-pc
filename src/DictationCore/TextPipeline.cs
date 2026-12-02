@@ -157,6 +157,7 @@ public static class TrailingCommandParser
 /// | 4 | dictionary: phonetic selection | guesses - only outside of spans                                              |
 /// | 5 | Clean Verbatim                 | deletes hesitations, stutters, spoken corrections - never rewords; spans are atomic |
 /// | 6 | (snippets)                     | reserved, no stage in this wave                                              |
+/// | 6.5 | spoken lists                 | "bullet point", "новый пункт" -> Markdown bullets; prose mode only, spans untouched |
 /// | 7 | typography-fold                | 12 characters, no spans                                                      |
 /// | 8 | polisher                       | spaces, punctuation, first letter - outside of spans                         |
 /// | 9 | materialize NewLine            | strictly last: the polisher trims the line break                             |
@@ -278,10 +279,16 @@ public sealed record TextPipeline : ITextProcessing
             protectedWords: CleanVerbatim.ProtectedWords(replacements),
             mode: mode);
 
+        // Stage 6.5: explicit spoken bullets in prose mode only.
+        string listed = SpokenLists.Format(
+            cleaned,
+            mode,
+            ProtectedSpanDetector.Detect(cleaned));
+
         // Stage 7: collapsing typography outside of spans.
         string folded = TypographyFold.Fold(
-            cleaned,
-            ProtectedSpanDetector.Detect(cleaned));
+            listed,
+            ProtectedSpanDetector.Detect(listed));
         // Stage 8: polisher (recalculates spans itself).
         return (afterDictionary, TranscriptPolisher.Polish(folded));
     }
